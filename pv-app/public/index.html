@@ -4,13 +4,17 @@
 <meta charset="utf-8">
 <title>Payment Voucher Generator</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#1f6f54">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<script src="/vendor/html2canvas.min.js"></script>
+<script src="/vendor/jspdf.umd.min.js"></script>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div class="wrap">
-<header><div class="ht"><h1>Payment Voucher Generator</h1><p>Requests to HO &middot; enter the details, the rest fills itself in</p></div><div class="hb"><button class="btn sm" id="open-log" type="button">Log <span id="log-n"></span></button><button class="btn sm" id="open-set" type="button">&#9881; Settings</button><button class="btn sm hidden" id="logout">Sign out</button></div></header>
+<header><button class="btn sm hidden" id="logout">Sign out</button><h1>Payment Voucher Generator</h1><p>Requests to HO &middot; enter the details, the rest fills itself in</p><button class="pill hidden" id="net" type="button"></button></header>
 
 <nav class="tabs" id="tabs"><button class="tab on" data-t="vouchers" type="button">Vouchers</button><button class="tab" data-t="reports" type="button">Reports</button></nav>
 
@@ -35,12 +39,13 @@
   </section>
 
   <section class="card hidden" id="view">
-   <span class="badge">Saved to log</span>
+   <span class="badge" id="v-badge">Saved to log</span>
    <h2 id="v-title"></h2>
    <p class="kv" id="v-meta"></p>
    <div class="stack">
     <button class="btn primary" id="v-print">Print</button>
     <button class="btn dl" id="v-pdf">Download PDF</button>
+    <button class="btn danger" id="v-cancel">Cancel voucher</button>
     <button class="btn" id="v-new">+ New voucher</button>
    </div>
   </section>
@@ -61,8 +66,12 @@
   <div class="pw" id="pw"><div class="paper" id="paper"></div></div></div>
 </div>
 
-<div id="dbg"></div>
-<aside id="drawer" aria-label="Voucher log" aria-hidden="true">
+<section class="card hidden" id="conf">
+ <h2>Needs your attention</h2>
+ <p class="hint" style="margin-top:-4px">These vouchers were made while offline, but their PV No. was taken in the meantime. Choose a new number for each, then reprint it if the old number was already printed.</p>
+ <div id="conf-rows"></div>
+</section>
+
 <section class="card logs" id="logsec">
  <div class="bar">
   <h2 id="lg-title">Voucher log</h2>
@@ -74,8 +83,9 @@
   <input type="file" id="x-file" accept=".json,application/json" class="hidden">
  </div>
  <div class="filters">
-  <label>Sort by<select id="o-sort"><option value="pv">PV No. (chronological)</option><option value="date">Date requested</option><option value="requester">Requester</option><option value="amount">Amount</option></select></label>
+  <label>Sort by<select id="o-sort"><option value="pv">PV No. (chronological)</option><option value="date">Date requested</option><option value="requester">Requester</option><option value="amount">Amount</option><option value="cancelled">Date cancelled</option></select></label>
   <button class="btn sm" id="o-dir" type="button">Newest first</button>
+  <label>Status<select id="o-status"><option value="">All vouchers</option><option value="active">Active only</option><option value="cancelled">Cancelled only</option></select></label>
   <label>Requester<select id="o-req"><option value="">All requesters</option></select></label>
   <label>From<input type="date" id="o-from"></label>
   <label>To<input type="date" id="o-to"></label>
@@ -139,6 +149,13 @@
  <label>Username<input id="l-user" autocomplete="username" required></label>
  <label>Password<input type="password" id="l-pass" autocomplete="current-password" required></label>
  <button class="btn primary" id="l-btn">Sign in</button><div id="login-err"></div></form></div>
+<div id="cx-dlg" class="hidden" role="dialog" aria-modal="true" aria-labelledby="cx-title"><div class="card">
+ <h2 id="cx-title">Cancel this voucher?</h2>
+ <p class="kv" id="cx-sum"></p>
+ <label>Reason for cancelling (required)<textarea id="cx-reason" rows="3" maxlength="500" placeholder="e.g. Wrong amount entered"></textarea></label>
+ <p class="hint">The voucher stays in the log marked Cancelled, with the date and this reason, and its PV No. is not reused. This cannot be undone.</p>
+ <div class="row2"><button class="btn" id="cx-no" type="button">Keep voucher</button><button class="btn danger" id="cx-go" type="button" disabled>Cancel voucher</button></div>
+</div></div>
 <div id="msg" class="hidden" role="status" aria-live="polite"></div>
 
 <script src="app.js"></script>

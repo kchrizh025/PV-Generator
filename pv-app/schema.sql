@@ -41,6 +41,14 @@ create unique index if not exists vouchers_pv_numeric_uniq on public.vouchers (p
 create index if not exists vouchers_voucher_date_idx on public.vouchers (voucher_date);
 create index if not exists vouchers_requester_norm_idx on public.vouchers (requester_norm);
 
--- ---- Migration 003 (expense category for Reports) ----
-alter table public.vouchers add column if not exists category text not null default 'Uncategorized';
-create index if not exists vouchers_category_idx on public.vouchers (category);
+-- ---- Migration 003 (cancelled vouchers) ----
+alter table public.vouchers
+  add column if not exists cancelled_at  timestamptz,
+  add column if not exists cancel_reason text;
+
+-- A cancelled voucher must always carry a reason (at least 3 characters).
+alter table public.vouchers drop constraint if exists vouchers_cancel_reason_chk;
+alter table public.vouchers add constraint vouchers_cancel_reason_chk
+  check (cancelled_at is null or length(btrim(coalesce(cancel_reason, ''))) >= 3);
+
+create index if not exists vouchers_cancelled_idx on public.vouchers (cancelled_at) where cancelled_at is not null;

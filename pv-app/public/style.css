@@ -164,8 +164,33 @@ html[data-side="left"] #drawer{left:auto;right:0;border-right:0;border-left:1px 
 @media print{
  @page{size:letter;margin:0}
  :root{padding:0}html,body{background:#fff!important}
- header,#draft,#view,#logsec,#msg,#login,#setbtn,#setpanel,.tabs,#r-csv,#r-print,.filters,.tb,#bulk,#drawer,#dbg{display:none!important}
+ header,#draft,#view,#logsec,#conf,#cx-dlg,#msg,#login{display:none!important}
  .wrap{padding:0;max-width:none}.grid{display:block}
  .stage{border:0;padding:0;background:none}.pw{overflow:visible}.grid.collapsed #leftcol{display:none}
  .paper{zoom:1!important;box-shadow:none;margin:0}
 }
+
+/* offline / sync */
+.pill{font:inherit;font-size:12px;font-weight:700;border-radius:99px;padding:3px 11px;margin:-8px 0 14px;border:1px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer}
+.pill.off{border-color:var(--danger);color:var(--danger)}
+.pill.wait{border-color:var(--accent);color:var(--accent)}
+.pill.warn{background:var(--danger);border-color:var(--danger);color:#fff}
+.badge.pend{background:transparent;color:var(--text);border:1px solid var(--border)}
+.tag{display:inline-block;font-size:10px;font-weight:700;border-radius:99px;padding:1px 7px;margin-left:4px;border:1px solid var(--border);color:var(--muted);vertical-align:middle;white-space:nowrap}
+.tag.warn{border-color:var(--danger);color:var(--danger)}
+#conf{margin-top:18px;border-color:var(--danger)}
+.cf{border-top:1px solid var(--border);padding:12px 0}.cf:first-child{border-top:0;padding-top:0}
+.cf-h{font-size:14px}.cf-p{font-size:13px;color:var(--muted);margin:2px 0 6px}
+.cf-x,.cf-w{font-size:13px;margin:4px 0}.cf-w{color:var(--danger)}
+.cf-a{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin-top:8px}.cf-a label{margin:0;min-width:150px}
+
+/* cancelled vouchers */
+#cx-dlg{position:fixed;inset:0;background:rgba(0,0,0,.45);display:grid;place-items:center;z-index:30;padding:16px}
+#cx-dlg .card{width:100%;max-width:400px}#cx-dlg textarea{margin-bottom:6px}#cx-dlg .hint{margin:0 0 12px}
+.cxl td:first-child b,.cxl .num{text-decoration:line-through}.cxl td{color:var(--muted)}
+.tag.cxt{border-color:var(--danger);color:var(--danger);cursor:help}
+.rsn{font-size:12px;color:var(--danger);margin-top:3px}
+.badge.cxb{background:var(--danger);color:#fff}
+.pv{position:relative}
+.stamp{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%) rotate(-14deg);border:3px solid #000;padding:2px 22px;font:bold 34pt/1.15 Arial,Helvetica,sans-serif;letter-spacing:4px;opacity:.55;text-align:center;pointer-events:none;z-index:2;background:rgba(255,255,255,.4);white-space:nowrap}
+.stamp small{display:block;font:normal 8pt/1.25 Arial,Helvetica,sans-serif;letter-spacing:0;margin-top:2px;white-space:normal;max-width:4.5in}

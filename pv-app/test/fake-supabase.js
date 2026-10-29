@@ -21,10 +21,12 @@ module.exports = function makeFake() {
       select() { if (s.op !== 'select') s.ret = true; return q; },
       insert(p) { s.op = 'insert'; s.pay = p; return q; },
       upsert(p) { s.op = 'upsert'; s.pay = p; return q; },
+      update(p) { s.op = 'update'; s.pay = p; return q; },
       delete() { s.op = 'delete'; return q; },
       update(p) { s.op = 'update'; s.pay = p; return q; },
       in(c, vs) { s.f.push(r => vs.includes(r[c])); return q; },
       eq(c, v) { s.f.push(r => r[c] === v); return q; },
+      is(c, v) { s.f.push(r => (v === null ? r[c] == null : r[c] === v)); return q; },
       gte(c, v) { s.f.push(r => r[c] >= v); return q; },
       lte(c, v) { s.f.push(r => r[c] <= v); return q; },
       not(c, op, v) { s.f.push(r => !(op === 'is' && v === null && r[c] == null)); return q; },
@@ -51,7 +53,7 @@ module.exports = function makeFake() {
         return s.ret ? { data: s.one ? out[0] : out, error: null } : { data: null, error: null };
       }
       if (s.op === 'upsert') { const i = t.findIndex(r => r.id === s.pay.id); if (i >= 0) t[i] = s.pay; else t.push(s.pay); return { data: null, error: null }; }
-      if (s.op === 'update') { t.filter(match).forEach(r => Object.assign(r, s.pay)); return { data: null, error: null }; }
+      if (s.op === 'update') { const hit = t.filter(match); hit.forEach(r => Object.assign(r, s.pay)); return s.ret ? { data: s.one ? (hit[0] || null) : hit, error: null } : { data: null, error: null }; }
       if (s.op === 'delete') { T[name] = t.filter(r => !match(r)); return { data: null, error: null }; }
       let rows = t.filter(match);
       rows.sort((a, b) => { for (const [c, asc] of s.ord) { const d = cmp(a[c], b[c], asc); if (d) return d; } return 0; });
