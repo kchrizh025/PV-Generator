@@ -193,14 +193,6 @@ async function setCategory(ids, category) {
   return single.length;
 }
 
-const cleanCat = v => String(v || '').replace(/\s+/g, ' ').trim().slice(0, 80);
-async function catMap() { // lowercase -> first-used spelling
-  const m = new Map();
-  for (const v of await allVouchers()) { const c = cleanCat(v.category); if (c && !m.has(c.toLowerCase())) m.set(c.toLowerCase(), c); }
-  return m;
-}
-const canon = (m, v) => { const c = cleanCat(v) || 'Uncategorized'; return m.get(c.toLowerCase()) || c; };
-
 /* ---------- API ---------- */
 app.get('/api/vouchers', auth, ah(async (req, res) => res.json(await allVouchers(req.query))));
 
