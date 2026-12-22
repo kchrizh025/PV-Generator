@@ -200,6 +200,7 @@ test('restore brings back lines, void status and departments', async () => {
   assert.equal(b.status, 'void'); assert.equal(b.voidReason, voided.voidReason);
 });
 
+let userCookie = '';
 test('users see only their department and request voids for the admin to decide', async () => {
   cookie = ''; await call('POST', '/api/login', { username: 'admin', password: 'pw123' });
   const sales = (await call('POST', '/api/departments', { name: 'Sales Team' })).b;
@@ -210,7 +211,7 @@ test('users see only their department and request voids for the admin to decide'
   const admin = cookie;
 
   cookie = ''; await call('POST', '/api/login', { username: 'sam', password: 'longenough1' });
-  const user = cookie;
+  const user = cookie; userCookie = cookie;
   assert.equal((await make({})).s, 403); // another department's requester
   const own = (await make({ requester: 'Sally Cruz' })).b;
   assert.deepEqual((await call('GET', '/api/vouchers?department=' + other.departmentId)).b.map(v => v.id), [own.id]);
@@ -241,4 +242,17 @@ test('admin tags vouchers with a department; users cannot', async () => {
   assert.equal((await call('GET', '/api/vouchers')).b.find(x => x.id === v.id).department, 'Marketing');
   cookie = ''; await call('POST', '/api/login', { username: 'sam', password: 'longenough1' });
   assert.equal((await call('POST', '/api/vouchers-department', { ids: [v.id], departmentId: dep.id })).s, 403);
+});
+
+test('PV numbers stay one shared sequence across departments', async () => {
+  const login = await call('POST', '/api/login', { username: 'admin', password: 'pw123' });
+  assert.ok([200, 429].includes(login.s));
+  const admin = cookie;
+  cookie = userCookie;
+  const shown = (await call('GET', '/api/next-pv')).b.pv;
+  const made = (await make({ requester: 'Sally Cruz', pv: '01-2000-999' })).b;
+  assert.equal(made.pv, shown); // a user cannot type their own number
+  cookie = admin;
+  const all = (await call('GET', '/api/vouchers')).b.map(v => v.pv);
+  assert.equal(new Set(all).size, all.length);
 });

@@ -217,7 +217,7 @@ app.post('/api/vouchers', auth, ah(async (req, res) => {
   const purpose = String(b.purpose || '').trim().slice(0, 1000);
   const name = cleanName(b.requester).slice(0, 200);
   const date = b.date ? String(b.date) : L.today(TZ);
-  const manual = String(b.pv || '').trim().slice(0, 40);
+  const manual = isUser(req) ? '' : String(b.pv || '').trim().slice(0, 40); // only the admin may type a number
   const raw = Array.isArray(b.lines) && b.lines.length ? b.lines : [{ category: b.category, amount: b.amount }];
   if (!purpose || !name) return res.status(400).json({ error: 'Purpose and requester are required.' });
   if (raw.length > MAX_LINES) return res.status(400).json({ error: 'A voucher can have at most ' + MAX_LINES + ' accounts.' });

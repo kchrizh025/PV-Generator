@@ -42,7 +42,7 @@ try{const o=JSON.parse(localStorage.getItem('pv_ord')||'null');if(o&&DIR0[o.sort
 const ordQS=()=>{const p=new URLSearchParams({sort:ord.sort,dir:ord.dir});if(ord.req)p.set('requester',ord.req);if(ord.from)p.set('from',ord.from);if(ord.to)p.set('to',ord.to);if(ord.status)p.set('status',ord.status);if(ord.dept)p.set('department',ord.dept);return p.toString()};
 let viewSeq=0;
 async function loadView(){const n=++viewSeq;const v=await api('/vouchers?'+ordQS());if(n===viewSeq){view=v;renderLogs()}}
-async function reload(){await loadAll();reqOpts();await loadView();window.dispatchEvent(new Event('pv:data'))}
+async function reload(){await loadAll();reqOpts();await loadView();window.dispatchEvent(new Event('pv:data'));syncPV()}
 function syncCtl(){
  $('#o-sort').value=ord.sort;$('#o-dir').textContent=LBL[ord.sort][ord.dir==='asc'?0:1]+(ord.dir==='asc'?' \u2191':' \u2193');
  $('#o-req').value=ord.req;$('#o-from').value=ord.from;$('#o-to').value=ord.to;$('#o-status').value=ord.status;$('#o-dept').value=ord.dept;
@@ -97,6 +97,13 @@ async function loadAll(){logs=await api('/vouchers?sort=pv&dir=asc');depts=await
 /* ---------- UI ---------- */
 let mt;function flash(t,act){const m=$('#msg');m.textContent=t;if(act){const a=document.createElement('a');a.href='#';a.textContent=' '+act.label;a.style.cssText='color:inherit;font-weight:700;text-decoration:underline;margin-left:6px';a.onclick=e=>{e.preventDefault();m.classList.add('hidden');act.fn()};m.appendChild(a)}m.classList.remove('hidden');clearTimeout(mt);mt=setTimeout(()=>m.classList.add('hidden'),act?6000:3500)}
 function openDrawer(id){$('#drawer').classList.add('open');$('#dbg').classList.add('open');$('#drawer').setAttribute('aria-hidden','false');if(id){const c=document.querySelector('.rsel[value="'+id+'"]');if(c)setTimeout(()=>c.scrollIntoView({block:'center'}),260)}}
+// The server counts every department's vouchers, so ask it for the number to show.
+async function syncPV(){
+ $('#f-pv').readOnly=!isAdmin();
+ if(current||pvDirty)return;
+ const date=$('#f-date').value;if(!date)return;
+ try{const r=await api('/next-pv?date='+encodeURIComponent(date));if(!current&&!pvDirty&&date===$('#f-date').value&&$('#f-pv').value!==r.pv){$('#f-pv').value=r.pv;refresh()}}catch(e){}}
+
 function closeDrawer(){$('#drawer').classList.remove('open');$('#dbg').classList.remove('open');$('#drawer').setAttribute('aria-hidden','true')}
 ['#open-log','#t-log'].forEach(s=>$(s).addEventListener('click',()=>openDrawer(current&&current.id)));
 $('#dr-x').addEventListener('click',closeDrawer);$('#dbg').addEventListener('click',closeDrawer);
@@ -105,6 +112,7 @@ function defaults(){
  {const f=document.querySelector('#lines .l-cat');if(f&&!f.value&&getLines().length===1&&!getLines()[0].a)f.value=ls('pv_lastcat')}
  $('#f-date').value=today();
  if(!pvDirty)$('#f-pv').value=nextPV($('#f-date').value);
+ syncPV();
  $('#pv-hint').textContent=st.reset?'Numbered by the month of the date requested.':'Numbering continues across months.'}
 /* ---------- account lines (a voucher can charge several accounts) ---------- */
 function lineRow(c,a){return '<div class="ln"><input class="l-cat" list="cats" placeholder="e.g. Supplies" autocomplete="off" value="'+esc(c||'')+'"><input class="l-amt" inputmode="decimal" placeholder="Amount (\u20b1) e.g. 1,500.00" autocomplete="off" value="'+esc(a||'')+'"><button class="btn sm l-x" type="button" title="Remove this account" aria-label="Remove this account">&times;</button></div>'}
@@ -192,7 +200,7 @@ async function pdf(rec){
 function doPrint(){try{window.print()}catch(e){flash('Printing is not available here. Download the PDF instead.')}}
 
 /* ---------- events ---------- */
-['#f-pv','#f-date','#f-purpose','#f-req'].forEach(s=>$(s).addEventListener('input',()=>{if(s==='#f-pv')pvDirty=true;if(s==='#f-date'&&!pvDirty&&$('#f-date').value)$('#f-pv').value=nextPV($('#f-date').value);refresh()}));
+['#f-pv','#f-date','#f-purpose','#f-req'].forEach(s=>$(s).addEventListener('input',()=>{if(s==='#f-pv')pvDirty=true;if(s==='#f-date'&&!pvDirty&&$('#f-date').value)$('#f-pv').value=nextPV($('#f-date').value);if(s==='#f-date')syncPV();refresh()}));
 $('#lines').addEventListener('input',()=>{refresh();saveDraft()});
 $('#lines').addEventListener('focusout',e=>{if(!e.target.classList.contains('l-amt'))return;const c=parseCents(e.target.value);if(Number.isFinite(c))e.target.value=fmtFull(c);refresh();saveDraft()});
 $('#lines').addEventListener('click',e=>{const b=e.target.closest('.l-x');if(!b)return;b.parentNode.remove();lineUi();refresh();saveDraft()});
