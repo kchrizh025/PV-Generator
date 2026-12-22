@@ -213,3 +213,7 @@ small.dpt,small.vr{display:block;color:var(--muted);font-size:calc(11px*var(--fs
 
 body[data-role=admin] .user-only{display:none!important}
 #nu-list .u{flex-wrap:wrap}#nu-list .u span{flex-wrap:wrap}#nu-list .u select{width:auto;max-width:150px}
+#setpanel{width:min(380px,94vw)}
+.ptabs{flex-wrap:wrap;overflow:visible}
+#rq-list .rr,#rq-list .dh{flex-wrap:wrap}
+#rq-list .rr b{flex:1 1 100%}
