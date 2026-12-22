@@ -164,33 +164,49 @@ html[data-side="left"] #drawer{left:auto;right:0;border-right:0;border-left:1px 
 @media print{
  @page{size:letter;margin:0}
  :root{padding:0}html,body{background:#fff!important}
- header,#draft,#view,#logsec,#conf,#cx-dlg,#msg,#login{display:none!important}
+ header,#draft,#view,#logsec,#msg,#login,#setbtn,#setpanel,.tabs,#r-csv,#r-print,.filters,.tb,#bulk,#drawer,#dbg{display:none!important}
  .wrap{padding:0;max-width:none}.grid{display:block}
  .stage{border:0;padding:0;background:none}.pw{overflow:visible}.grid.collapsed #leftcol{display:none}
  .paper{zoom:1!important;box-shadow:none;margin:0}
 }
 
-/* offline / sync */
-.pill{font:inherit;font-size:12px;font-weight:700;border-radius:99px;padding:3px 11px;margin:-8px 0 14px;border:1px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer}
-.pill.off{border-color:var(--danger);color:var(--danger)}
-.pill.wait{border-color:var(--accent);color:var(--accent)}
-.pill.warn{background:var(--danger);border-color:var(--danger);color:#fff}
-.badge.pend{background:transparent;color:var(--text);border:1px solid var(--border)}
-.tag{display:inline-block;font-size:10px;font-weight:700;border-radius:99px;padding:1px 7px;margin-left:4px;border:1px solid var(--border);color:var(--muted);vertical-align:middle;white-space:nowrap}
-.tag.warn{border-color:var(--danger);color:var(--danger)}
-#conf{margin-top:18px;border-color:var(--danger)}
-.cf{border-top:1px solid var(--border);padding:12px 0}.cf:first-child{border-top:0;padding-top:0}
-.cf-h{font-size:14px}.cf-p{font-size:13px;color:var(--muted);margin:2px 0 6px}
-.cf-x,.cf-w{font-size:13px;margin:4px 0}.cf-w{color:var(--danger)}
-.cf-a{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin-top:8px}.cf-a label{margin:0;min-width:150px}
+/* roles: everything marked admin-only is hidden unless signed in as admin (the server enforces this too) */
+body:not([data-role=admin]) .admin-only{display:none!important}
+body:not([data-role=admin]) .chip{pointer-events:none;background:none;color:inherit;font-weight:400;padding:0}
+#nu-list .u{display:flex;gap:6px;align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border)}
+#nu-list .u b{overflow:hidden;text-overflow:ellipsis}
+#nu-list .u span{display:flex;gap:6px;flex:none}
 
-/* cancelled vouchers */
-#cx-dlg{position:fixed;inset:0;background:rgba(0,0,0,.45);display:grid;place-items:center;z-index:30;padding:16px}
-#cx-dlg .card{width:100%;max-width:400px}#cx-dlg textarea{margin-bottom:6px}#cx-dlg .hint{margin:0 0 12px}
-.cxl td:first-child b,.cxl .num{text-decoration:line-through}.cxl td{color:var(--muted)}
-.tag.cxt{border-color:var(--danger);color:var(--danger);cursor:help}
-.rsn{font-size:12px;color:var(--danger);margin-top:3px}
-.badge.cxb{background:var(--danger);color:#fff}
-.pv{position:relative}
-.stamp{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%) rotate(-14deg);border:3px solid #000;padding:2px 22px;font:bold 34pt/1.15 Arial,Helvetica,sans-serif;letter-spacing:4px;opacity:.55;text-align:center;pointer-events:none;z-index:2;background:rgba(255,255,255,.4);white-space:nowrap}
-.stamp small{display:block;font:normal 8pt/1.25 Arial,Helvetica,sans-serif;letter-spacing:0;margin-top:2px;white-space:normal;max-width:4.5in}
+/* ---- split expense lines ---- */
+.lines{margin:0 0 12px}
+.lines .lh,.lines .ln{display:grid;grid-template-columns:1fr 120px 34px;gap:6px;align-items:center}
+.lines .lh{font-size:calc(12px*var(--fs,1));font-weight:600;color:var(--muted);margin-bottom:4px}
+.lines .ln{margin-bottom:6px}
+.lines .ln input{margin:0;min-width:0}
+.lines .l-amt{text-align:right}
+.lines .l-x{padding:2px 0}
+.lines .hint{margin:6px 0 0}
+/* ---- voided vouchers ---- */
+tr.void td{color:var(--muted)}
+tr.void td.num{text-decoration:line-through}
+.vtag{display:inline-block;background:var(--danger);color:#fff;border-radius:4px;font-size:calc(10px*var(--fs,1));font-weight:700;padding:1px 5px;vertical-align:middle}
+small.dpt,small.vr{display:block;color:var(--muted);font-size:calc(11px*var(--fs,1));font-weight:400}
+.split{font-size:calc(12px*var(--fs,1));font-weight:600}
+.badge.bad{background:var(--danger);color:#fff}
+.voidnote{color:var(--danger);font-weight:600}
+#voidbox{position:fixed;inset:0;background:rgba(0,0,0,.5);display:grid;place-items:center;z-index:40;padding:16px}
+#voidbox .card{width:100%;max-width:430px;margin:0}
+.paper .pv{position:relative}
+.paper .voidmark{position:absolute;top:34%;left:50%;transform:translate(-50%,-50%) rotate(-24deg);font:bold 84pt/1 Arial,Helvetica,sans-serif;letter-spacing:8px;color:#b00020;border:7px solid #b00020;border-radius:12px;padding:2px 26px;opacity:.3;pointer-events:none;z-index:2}
+.pv .v.sm{font-size:9pt;line-height:1.25}
+/* ---- requesters settings ---- */
+#rq-list .dh{display:flex;gap:6px;align-items:center;justify-content:space-between;margin:12px 0 4px;font-weight:700}
+#rq-list .dh span{display:flex;gap:6px}
+#rq-list .rr{display:flex;gap:6px;align-items:center;justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--border)}
+#rq-list .rr.off b{color:var(--muted);text-decoration:line-through}
+#rq-list .rr span{display:flex;gap:6px;align-items:center;flex:none}
+#rq-list select{max-width:130px}
+/* account lines: category on its own row so it is never cut off in the narrow form column */
+.lines .lh{display:none}
+.lines .ln{grid-template-columns:1fr 34px;gap:6px;padding-bottom:8px;margin-bottom:8px;border-bottom:1px dashed var(--border)}
+.lines .ln .l-cat{grid-column:1/-1}

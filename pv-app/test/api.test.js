@@ -26,6 +26,8 @@ test.after(() => setTimeout(() => process.exit(0), 50));
 test('needs login', async () => {
   assert.equal((await call('GET', '/api/vouchers')).s, 401);
   assert.equal((await call('POST', '/api/login', { username: 'admin', password: 'pw123' })).s, 200);
+  const d = (await call('POST', '/api/departments', { name: 'Operations' })).b;
+  for (const n of ['Ben Ruiz', 'Caroline Imperial', 'Ann Lee']) assert.equal((await call('POST', '/api/requesters', { name: n, departmentId: d.id })).s, 201);
 });
 
 test('numbering follows the voucher month, including backdated ones', async () => {
@@ -76,139 +78,124 @@ test('CSV export follows the filter; import skips already-filed numbers', async 
   assert.deepEqual(imp.b, { imported: 1, skipped: 1 });
 });
 
-/* ---------- offline sync ---------- */
-const sid = () => require('crypto').randomUUID();
-const item = (o) => Object.assign({ id: sid(), pv: '11-2026-005', date: '2026-11-03', amount: '1,200.00', purpose: 'made offline', requester: 'Ben Ruiz', createdAt: '2026-10-20T02:00:00.000Z' }, o);
-
-test('sync stores an offline voucher with its own id and creation time', async () => {
-  const it = item();
-  const r = await call('POST', '/api/sync', { items: [it] });
-  assert.equal(r.s, 200);
-  assert.equal(r.b.results[0].status, 'ok');
-  assert.equal(r.b.results[0].voucher.id, it.id);
-  assert.equal(r.b.results[0].voucher.createdAt, it.createdAt);
-  assert.equal(r.b.results[0].voucher.cents, 120000);
-  assert.equal(r.b.results[0].voucher.words, 'One Thousand Two Hundred Pesos Only');
-});
-
-test('sync is idempotent: a retry after a dropped connection does not duplicate', async () => {
-  const it = item({ pv: '11-2026-006' });
-  assert.equal((await call('POST', '/api/sync', { items: [it] })).b.results[0].status, 'ok');
-  const before = (await call('GET', '/api/vouchers')).b.length;
-  const again = await call('POST', '/api/sync', { items: [it] });
-  assert.equal(again.b.results[0].status, 'ok');
-  assert.equal((await call('GET', '/api/vouchers')).b.length, before);
-});
-
-test('sync reports a taken PV No. as a conflict and changes nothing', async () => {
-  const before = (await call('GET', '/api/vouchers')).b.length;
-  const r = await call('POST', '/api/sync', { items: [item({ pv: '11-2026-5', requester: 'Someone Else' })] }); // same number as 11-2026-005
-  assert.equal(r.b.results[0].status, 'conflict');
-  assert.equal(r.b.results[0].existing.pv, '11-2026-005');
-  assert.equal((await call('GET', '/api/vouchers')).b.length, before);
-});
-
-test('a conflicting voucher can be re-sent with a new number', async () => {
-  const it = item({ pv: '11-2026-005', requester: 'Someone Else' });
-  assert.equal((await call('POST', '/api/sync', { items: [it] })).b.results[0].status, 'conflict');
-  it.pv = '11-2026-007';
-  assert.equal((await call('POST', '/api/sync', { items: [it] })).b.results[0].status, 'ok');
-});
-
-test('sync handles a mixed batch and rejects bad items without failing the rest', async () => {
-  const good = item({ pv: '11-2026-008' });
-  const r = await call('POST', '/api/sync', { items: [{ id: 'nope' }, item({ pv: '11-2026-009', amount: '0' }), good, null] });
-  assert.deepEqual(r.b.results.map(x => x.status), ['invalid', 'invalid', 'ok', 'invalid']);
-});
-
-test('sync ignores a creation time in the future and requires login', async () => {
-  const r = await call('POST', '/api/sync', { items: [item({ pv: '11-2026-010', createdAt: '2999-01-01T00:00:00Z' })] });
-  assert.ok(Date.parse(r.b.results[0].voucher.createdAt) < Date.now() + 60000);
-  const saved = cookie; cookie = '';
-  assert.equal((await call('POST', '/api/sync', { items: [item()] })).s, 401);
-  cookie = saved;
-});
-
-test('app shell files are served with the right caching headers', async () => {
-  for (const f of ['/sw.js', '/manifest.json']) {
-    const r = await fetch(B + f);
-    assert.equal(r.status, 200);
-    assert.equal(r.headers.get('cache-control'), 'no-cache');
-  }
-  assert.equal((await fetch(B + '/vendor/jspdf.umd.min.js')).status, 200);
-  assert.equal((await fetch(B + '/vendor/html2canvas.min.js')).status, 200);
-});
-
-/* ---------- cancelled vouchers ---------- */
-const cx = (id, body) => call('POST', '/api/vouchers/' + id + '/cancel', body);
-
-test('cancel needs a reason and a real voucher', async () => {
-  const v = (await make({ date: '2026-12-01', requester: 'Cancel Tester' })).b;
-  assert.equal(v.cancelledAt, null);
-  assert.equal((await cx(v.id, {})).s, 400);
-  assert.equal((await cx(v.id, { reason: '  ' })).s, 400);
-  assert.equal((await cx(v.id, { reason: 'ab' })).s, 400);
-  assert.equal((await cx('not-a-uuid', { reason: 'wrong amount' })).s, 400);
-  assert.equal((await cx(sid(), { reason: 'wrong amount' })).s, 404);
-  assert.equal(pvOf((await call('GET', '/api/vouchers')).b, v.id).cancelledAt, null); // nothing changed
-});
-
-test('cancelling keeps the voucher, stores date and reason, and never frees its number', async () => {
-  const v = (await make({ date: '2026-12-02', requester: 'Cancel Tester' })).b;
-  const r = await cx(v.id, { reason: '  Wrong amount entered  ' });
-  assert.equal(r.s, 200);
-  assert.equal(r.b.pv, v.pv);
-  assert.equal(r.b.cancelReason, 'Wrong amount entered');
-  assert.ok(Date.now() - Date.parse(r.b.cancelledAt) < 5000);
-  const list = (await call('GET', '/api/vouchers')).b;
-  assert.ok(list.some(x => x.id === v.id && x.cancelledAt));                       // still in the log
-  const next = (await make({ date: '2026-12-02', requester: 'Cancel Tester' })).b; // number is not reused
-  assert.notEqual(next.pv, v.pv);
-  assert.equal(Number(next.pv.split('-')[2]), Number(v.pv.split('-')[2]) + 1);
-});
-
-test('cancelling twice keeps the original date and reason (idempotent)', async () => {
-  const v = (await make({ date: '2026-12-03' })).b;
-  const first = (await cx(v.id, { reason: 'Duplicate request', cancelledAt: '2026-10-20T01:00:00.000Z' })).b;
-  assert.equal(first.cancelledAt, '2026-10-20T01:00:00.000Z');
-  const second = await cx(v.id, { reason: 'Something else entirely' });
-  assert.equal(second.s, 200);
-  assert.equal(second.b.cancelReason, 'Duplicate request');
-  assert.equal(second.b.cancelledAt, first.cancelledAt);
-});
-
-test('status filter, date-cancelled sort and CSV report include reasons', async () => {
+test('categories: case-insensitive reuse, edit one, bulk edit', async () => {
+  const a = (await make({ category: 'Supplies' })).b, b = (await make({ category: '  supplies ' })).b, c = (await make({})).b;
+  assert.equal(a.category, 'Supplies'); assert.equal(b.category, 'Supplies'); assert.equal(c.category, 'Uncategorized');
+  const p = await call('PATCH', '/api/vouchers/' + c.id, { category: 'SUPPLIES' });
+  assert.equal(p.b.category, 'Supplies');
+  assert.equal((await call('PATCH', '/api/vouchers/' + c.id, { category: ' ' })).s, 400);
+  const d = (await make({})).b, e = (await make({})).b;
+  const bulk = await call('POST', '/api/vouchers-category', { ids: [d.id, e.id], category: 'Utilities' });
+  assert.equal(bulk.b.updated, 2);
   const all = (await call('GET', '/api/vouchers')).b;
-  const cancelled = (await call('GET', '/api/vouchers?status=cancelled')).b;
-  const active = (await call('GET', '/api/vouchers?status=active')).b;
-  assert.ok(cancelled.length >= 2 && cancelled.every(v => v.cancelledAt));
-  assert.ok(active.every(v => !v.cancelledAt));
-  assert.equal(cancelled.length + active.length, all.length);
-  const bySort = (await call('GET', '/api/vouchers?status=cancelled&sort=cancelled&dir=asc')).b;
-  const times = bySort.map(v => v.cancelledAt);
-  assert.deepEqual(times, [...times].sort());
-  const csv = (await call('GET', '/api/export.csv?status=cancelled')).b.split('\r\n');
-  assert.ok(csv[0].endsWith('"Status","Cancelled on","Cancel reason"'));
-  assert.equal(csv.length, cancelled.length + 1);
-  assert.ok(csv.slice(1).every(l => l.includes('"Cancelled"')));
-  assert.ok(csv.some(l => l.includes('Duplicate request')));
+  assert.equal(all.filter(v => v.category === 'Utilities').length, 2);
+  assert.equal((await call('POST', '/api/vouchers-category', { ids: [], category: 'x' })).s, 400);
 });
 
-test('a voucher cancelled offline arrives cancelled through sync, and import keeps cancellations', async () => {
-  const it = item({ pv: '12-2026-050', date: '2026-12-05', cancelReason: 'Requester changed mind', cancelledAt: '2026-10-21T03:00:00.000Z' });
-  const r = (await call('POST', '/api/sync', { items: [it] })).b.results[0];
-  assert.equal(r.status, 'ok');
-  assert.equal(r.voucher.cancelReason, 'Requester changed mind');
-  assert.equal(r.voucher.cancelledAt, '2026-10-21T03:00:00.000Z');
-  const imp = await call('POST', '/api/import', { logs: [{ pv: '12-2026-051', cents: 700, date: '2026-12-06', purpose: 'x', requester: 'y', cancelledAt: '2026-10-22T00:00:00.000Z', cancelReason: 'Imported cancel' }] });
-  assert.equal(imp.b.imported, 1);
-  const got = (await call('GET', '/api/vouchers?status=cancelled')).b.find(v => v.pv === '12-2026-051');
-  assert.equal(got.cancelReason, 'Imported cancel');
+test('admin adds users; users can create vouchers but nothing else', async () => {
+  const adminCookie = cookie;
+  assert.equal((await call('GET', '/api/me')).b.role, 'admin');
+  assert.equal((await call('POST', '/api/users', { username: 'ab', password: 'longenough1' })).s, 400);
+  assert.equal((await call('POST', '/api/users', { username: 'maria', password: 'short' })).s, 400);
+  assert.equal((await call('POST', '/api/users', { username: 'ADMIN', password: 'longenough1' })).s, 409);
+  const u = await call('POST', '/api/users', { username: 'Maria', password: 'longenough1' });
+  assert.equal(u.s, 201);
+  assert.equal((await call('POST', '/api/users', { username: 'maria', password: 'longenough1' })).s, 409);
+  assert.equal((await call('GET', '/api/users')).b.length, 1);
+  assert.ok(!JSON.stringify(fake.tables.app_users).includes('longenough1')); // stored hashed
+
+  cookie = '';
+  assert.equal((await call('POST', '/api/login', { username: 'maria', password: 'wrong-pass' })).s, 401);
+  assert.equal((await call('POST', '/api/login', { username: 'MARIA', password: 'longenough1' })).s, 200);
+  assert.equal((await call('GET', '/api/me')).b.role, 'user');
+  assert.equal((await make({})).s, 201);
+  assert.equal((await call('GET', '/api/vouchers')).s, 200);
+  assert.equal((await call('GET', '/api/next-pv')).s, 200);
+  const v = (await call('GET', '/api/vouchers')).b[0];
+  for (const [m, p, b] of [['GET', '/api/users'], ['POST', '/api/users', { username: 'evil', password: 'longenough1' }],
+    ['POST', '/api/vouchers/' + v.id + '/void', { reason: 'not allowed' }], ['POST', '/api/departments', { name: 'X Dept' }], ['POST', '/api/requesters', { name: 'Someone', departmentId: v.departmentId }], ['PATCH', '/api/vouchers/' + v.id, { category: 'x' }],
+    ['PUT', '/api/settings', { seed: '1-2026-1' }], ['GET', '/api/export.csv'], ['GET', '/api/backup.json'],
+    ['POST', '/api/import', { logs: [] }], ['POST', '/api/vouchers-category', { ids: [v.id], category: 'x' }],
+    ['DELETE', '/api/users/' + u.b.id]]) assert.equal((await call(m, p, b)).s, 403, m + ' ' + p);
+
+  cookie = adminCookie; // removing a user signs them out at once
+  const userCookie = (await (async () => { cookie = ''; await call('POST', '/api/login', { username: 'maria', password: 'longenough1' }); return cookie; })());
+  cookie = adminCookie;
+  assert.equal((await call('POST', '/api/users/' + u.b.id + '/password', { password: 'newpassword9' })).s, 200);
+  assert.equal((await call('DELETE', '/api/users/' + u.b.id)).s, 200);
+  cookie = userCookie;
+  assert.equal((await call('GET', '/api/vouchers')).s, 401);
+  cookie = '';
+  assert.equal((await call('POST', '/api/login', { username: 'maria', password: 'newpassword9' })).s, 401);
+  cookie = adminCookie;
 });
 
-test('cancel requires login', async () => {
-  const saved = cookie; cookie = '';
-  assert.equal((await cx(sid(), { reason: 'no session' })).s, 401);
-  cookie = saved;
+test('requesters and departments', async () => {
+  const dep = (await call('GET', '/api/departments')).b.filter(d => d.name === 'Operations');
+  assert.equal(dep.length, 1);
+  assert.equal((await call('POST', '/api/departments', { name: 'operations' })).s, 409);
+  const fin = (await call('POST', '/api/departments', { name: 'Finance' })).b;
+  assert.equal((await make({ requester: 'Nobody Here' })).s, 400); // must be in the requester list
+  const r = (await call('POST', '/api/requesters', { name: 'Zed Cruz', departmentId: fin.id })).b;
+  assert.equal((await call('POST', '/api/requesters', { name: 'zed cruz', departmentId: fin.id })).s, 409);
+  assert.equal((await call('POST', '/api/requesters', { name: 'No Dept', departmentId: 'bad' })).s, 400);
+  const v = (await make({ requester: 'zed  CRUZ' })).b;
+  assert.equal(v.department, 'Finance'); assert.equal(v.requester, 'Zed Cruz');
+  assert.equal((await call('PATCH', '/api/departments/' + fin.id, { active: false })).s, 409); // has an active requester
+  assert.equal((await call('PATCH', '/api/requesters/' + r.id, { departmentId: dep[0].id })).s, 200);
+  const moved = (await call('GET', '/api/vouchers')).b.find(x => x.id === v.id);
+  assert.equal(moved.department, 'Finance'); // old voucher keeps the department it was filed under
+  assert.equal((await call('PATCH', '/api/requesters/' + r.id, { name: 'Zed C. Cruz' })).s, 200);
+  assert.equal((await call('GET', '/api/vouchers')).b.find(x => x.id === v.id).requester, 'Zed C. Cruz');
+  assert.equal((await call('PATCH', '/api/requesters/' + r.id, { active: false })).s, 200);
+  assert.equal((await make({ requester: 'Zed C. Cruz' })).s, 400); // inactive
+  assert.equal((await call('PATCH', '/api/departments/' + fin.id, { active: false })).s, 200);
 });
-function pvOf(list, id) { return list.find(v => v.id === id); }
+
+test('split expenses are recorded per account', async () => {
+  const r = await make({ lines: [{ category: 'Transportation', amount: '2,000' }, { category: 'Marketing Expense', amount: '3000.50' }], amount: undefined });
+  assert.equal(r.s, 201);
+  assert.equal(r.b.cents, 500050); assert.equal(r.b.lines.length, 2); assert.equal(r.b.category, 'Multiple');
+  assert.equal(r.b.words, 'Five Thousand Pesos and Fifty Centavos Only');
+  assert.equal((await make({ lines: [{ category: 'A', amount: '10' }, { category: '', amount: '5' }] })).s, 400);
+  assert.equal((await make({ lines: [{ category: 'A', amount: '10' }, { category: 'B', amount: '0' }] })).s, 400);
+  assert.equal((await make({ lines: Array(11).fill({ category: 'A', amount: '1' }) })).s, 400);
+  const got = (await call('GET', '/api/vouchers')).b.find(v => v.id === r.b.id);
+  assert.deepEqual(got.lines.map(l => [l.category, l.cents]), [['Transportation', 200000], ['Marketing Expense', 300050]]);
+  // a split voucher's category is not editable as one value
+  assert.equal((await call('PATCH', '/api/vouchers/' + r.b.id, { category: 'Other' })).s, 409);
+  const csv = (await call('GET', '/api/export.csv')).b.split('\r\n').filter(x => x.includes(r.b.pv));
+  assert.equal(csv.length, 2); // one CSV row per account
+});
+
+test('vouchers cannot be deleted, only voided with a reason', async () => {
+  const v = (await make({ amount: '77' })).b;
+  assert.equal((await call('DELETE', '/api/vouchers/' + v.id)).s, 404);
+  assert.equal((await call('POST', '/api/vouchers/' + v.id + '/void', {})).s, 400);
+  assert.equal((await call('POST', '/api/vouchers/' + v.id + '/void', { reason: '  no ' })).s, 400);
+  assert.equal((await call('POST', '/api/vouchers/' + v.id + '/void', { reason: 'Duplicate request, wrong amount' })).s, 200);
+  assert.equal((await call('POST', '/api/vouchers/' + v.id + '/void', { reason: 'again please' })).s, 409);
+  const all = (await call('GET', '/api/vouchers')).b, g = all.find(x => x.id === v.id);
+  assert.equal(g.status, 'void'); assert.equal(g.voidReason, 'Duplicate request, wrong amount'); assert.equal(g.voidedBy, 'admin'); assert.ok(g.voidedAt);
+  assert.equal((await call('GET', '/api/vouchers?status=void')).b.every(x => x.status === 'void'), true);
+  assert.ok((await call('GET', '/api/vouchers?status=active')).b.every(x => x.status === 'active'));
+  assert.equal((await call('PATCH', '/api/vouchers/' + v.id, { category: 'Zzz' })).s, 409); // voided: locked
+  // the number is not reused
+  const nxt = (await make({ date: v.date })).b;
+  assert.notEqual(nxt.pv, v.pv);
+  // backup keeps voided vouchers, lines and reasons
+  const bk = (await call('GET', '/api/backup.json')).b;
+  assert.ok(bk.logs.some(x => x.id === v.id && x.status === 'void'));
+});
+
+test('restore brings back lines, void status and departments', async () => {
+  const bk = (await call('GET', '/api/backup.json')).b;
+  const split = bk.logs.find(v => v.lines.length === 2), voided = bk.logs.find(v => v.status === 'void');
+  const copy = x => Object.assign({}, x, { pv: x.pv.replace(/-(\d+)$/, (m, n) => '-9' + n) });
+  const imp = await call('POST', '/api/import', { logs: [copy(split), copy(voided)] });
+  assert.deepEqual(imp.b, { imported: 2, skipped: 0 });
+  const all = (await call('GET', '/api/vouchers')).b;
+  const a = all.find(v => v.pv === copy(split).pv), b = all.find(v => v.pv === copy(voided).pv);
+  assert.equal(a.lines.length, 2); assert.equal(a.cents, split.cents);
+  assert.equal(b.status, 'void'); assert.equal(b.voidReason, voided.voidReason);
+});

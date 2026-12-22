@@ -5,11 +5,10 @@ Node.js (Express) backend + browser frontend + Supabase Postgres.
 ```
 server.js     API, login, PV numbering (runs on Render)
 lib.js        amount-in-words, PV number logic
-public/       the web page (index.html, style.css, app.js) + offline files (sw.js, manifest.json, vendor/)
+public/       the web page (index.html, style.css, app.js)
 schema.sql    database tables (fresh installs: run once in Supabase)
-migrations/   upgrade scripts for an existing database (run in order: 002, 003)
+migrations/   upgrade scripts for an existing database (run in order)
 test/         automated tests (`npm test`, no network or database needed)
-dev/          optional offline end-to-end check (see PV3 section)
 render.yaml   Render blueprint
 ```
 
@@ -82,70 +81,22 @@ To roll back, `git revert` the commit; the extra database columns do no harm to 
 Deleting a voucher still removes it, so its number can be reused if it was the highest in its month.
 A "void" status that keeps the number would avoid that; it is not part of PV2.
 
-## PV3: offline mode (laptop + Android phone)
+## Settings & Reports (added)
+- Side gear button: dark/light, theme color (light mode), fonts, text size, left/right/hide, background pattern or photo.
+- Reports tab: Monthly, Per category, Highest expenses ranked (monthly); export CSV or print.
+- Run `migrations/003_category.sql` once in Supabase to add the Category column.
 
-The app can now be installed on a phone and used with no connection. Vouchers made offline are saved
-on the device and sent to the server automatically once it is reachable again.
+## Phase 2
+- Click a category chip in the log to rename it; tick rows for bulk category changes.
+- Preview toolbar: zoom, Letter/A4, print, PDF, hide form. Drafts and the last-used category are remembered in the browser.
+- Settings: Theme / Text / Layout / Background tabs, System theme, Compact density.
 
-### Upgrading
-No database change. Commit and push; Render redeploys. Open the app once online on each device
-(hard-refresh the laptop with Ctrl+F5) so the browser saves the app for offline use.
+## Roles, voiding, departments (latest update)
 
-### Android phone setup
-1. In Chrome, open your Render address and sign in (needs internet, once).
-2. Chrome menu (three dots) > **Install app** (or **Add to Home screen**). Open it from the new icon once while online.
-3. From then on it opens instantly even with no signal, or while Render is still waking up.
+Run these once in the Supabase SQL Editor, in order: `migrations/004_users.sql`, then `migrations/005_void_departments_lines.sql`.
 
-### How it works
-- **App files** are saved by a service worker (`public/sw.js`) and open from the saved copy first, then refresh in the background.
-  PDF libraries are now served from `public/vendor/` instead of a CDN so PDF download works offline.
-- **Log and settings** are copied to the device (IndexedDB) after every load, so the log can be viewed, searched, sorted and exported offline.
-- **New vouchers** are saved on the device first (print / PDF work immediately), then sent to `POST /api/sync`.
-  Each voucher has its own id, so a retry after a dropped connection never creates a duplicate.
-- **Status pill** under the title: *Offline*, *N waiting to sync*, *Sign in to sync* or *N need your attention*. Tap it to sync or re-check the connection.
-- Sync is tried right away, when the connection returns, when the app is reopened, and every 30 seconds while anything is waiting.
-
-### Two devices and PV numbers
-While online, the next PV No. is requested from the server, so laptop and phone stay in step.
-If both devices make a voucher in the same month while the phone is offline, they may pick the same number.
-The server never overwrites or renumbers anything; the phone shows a **Needs your attention** card with both vouchers.
-Choose a new number, tap **Use this number & sync**, and reprint if the old number was already printed.
-If it is a true duplicate, **Discard** it.
-
-### Limits
-- First sign-in, restoring a backup, saving numbering settings and deleting a synced voucher need internet. Pending (unsynced) vouchers can be deleted offline.
-- Signing out removes the saved log from the device but keeps unsynced vouchers until they are sent.
-- Android clears site data if you clear Chrome's storage. The pill shows anything not yet synced; sync before clearing data.
-- When you change any file listed in `SHELL` in `public/sw.js`, bump `VERSION` there so devices pick up the new files.
-- Backup and CSV export are now built on the device, so they also work offline and include vouchers not yet synced.
-
-### API
-`POST /api/sync` with `{items:[{id,pv,date,amount,purpose,requester,createdAt}]}` returns
-`{results:[{id,status:'ok'|'conflict'|'invalid',voucher?,existing?,error?}]}`.
-
-### Optional offline check
-`npm install --no-save jsdom fake-indexeddb` then `node dev/offline-e2e.js` simulates going offline, a PV number clash, reconnecting and a cold start offline.
-
-## PV4: cancelling vouchers
-
-### Upgrading (do the database step first)
-1. **Supabase:** SQL Editor > New query > paste the *contents* of `migrations/003_cancel_vouchers.sql` > Run.
-   Additive and safe to run twice; existing vouchers are untouched (they simply show as active).
-2. Commit and push; Render redeploys. Reload the app on each device (laptop: Ctrl+F5; phone: close and reopen it twice so the new version is picked up).
-
-### Using it
-- Click **Cancel** on a log row (or **Cancel voucher** while a voucher is open). A box asks for the **reason**, which is required (at least 3 characters).
-- The voucher **stays in the log** marked **Cancelled**: PV No. and amount struck through, the reason shown under the purpose,
-  and hovering the Cancelled tag shows the date and time it was cancelled. Its PV No. is **never reused**.
-- A cancelled voucher prints and downloads with a **CANCELLED** stamp (date and reason) over both copies.
-- The log's count and peso total ignore cancelled vouchers; the heading shows how many are cancelled.
-- **Reports:** set **Status** to *Cancelled only* (optionally sort by *Date cancelled*, or filter by requester / date range) and use
-  **Export CSV**. The CSV now has three extra columns: **Status**, **Cancelled on**, **Cancel reason**. Backup and Restore keep cancellations too.
-- Works offline: a cancellation is saved on the device and sent when the connection returns. Cancelling a voucher that has not synced yet
-  sends it already cancelled. Cancelling twice (for example from two devices) keeps the first date and reason.
-- There is no un-cancel, so the record stays trustworthy. **Delete** still exists for any voucher and removes it completely; if you want
-  the cancelled record to be permanent, we can remove Delete for cancelled vouchers.
-
-### API
-`POST /api/vouchers/:id/cancel` with `{reason, cancelledAt?}` returns the updated voucher (idempotent).
-`GET /api/vouchers?status=cancelled|active` and `sort=cancelled` are available; `/api/export.csv` accepts the same parameters.
+- Admin (ADMIN_USER / ADMIN_PASSWORD) sees everything: Reports, Settings, Users, Requesters, voiding, backup/restore.
+- Users (added by the admin) can only create, view and print vouchers.
+- Vouchers are never deleted; the admin voids them with a required reason. Voided PV numbers are not reused.
+- Every requester belongs to a department (Settings > Requesters). Vouchers can only be made for listed requesters.
+- A voucher can charge several accounts (+ Add another account); reports count each account separately.

@@ -41,14 +41,20 @@ create unique index if not exists vouchers_pv_numeric_uniq on public.vouchers (p
 create index if not exists vouchers_voucher_date_idx on public.vouchers (voucher_date);
 create index if not exists vouchers_requester_norm_idx on public.vouchers (requester_norm);
 
--- ---- Migration 003 (cancelled vouchers) ----
-alter table public.vouchers
-  add column if not exists cancelled_at  timestamptz,
-  add column if not exists cancel_reason text;
+-- ---- Migration 003 (expense category for Reports) ----
+alter table public.vouchers add column if not exists category text not null default 'Uncategorized';
+create index if not exists vouchers_category_idx on public.vouchers (category);
 
--- A cancelled voucher must always carry a reason (at least 3 characters).
-alter table public.vouchers drop constraint if exists vouchers_cancel_reason_chk;
-alter table public.vouchers add constraint vouchers_cancel_reason_chk
-  check (cancelled_at is null or length(btrim(coalesce(cancel_reason, ''))) >= 3);
+-- ---- Migration 004 (admin / user logins) ----
+create table if not exists public.app_users (
+  id             uuid primary key default gen_random_uuid(),
+  username       text not null,
+  username_lower text not null unique,
+  pass_hash      text not null,
+  created_at     timestamptz not null default now()
+);
+-- Only the backend (service-role key) may touch this table.
+alter table public.app_users enable row level security;
 
-create index if not exists vouchers_cancelled_idx on public.vouchers (cancelled_at) where cancelled_at is not null;
+-- ---- Migration 005 (void, departments, requesters, split lines) ----
+-- Run migrations/005_void_departments_lines.sql separately in the Supabase SQL Editor.
