@@ -1,10 +1,10 @@
 (function(){
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-window.PV={get logs(){return logs}};
+window.PV={get logs(){return logs},get depts(){return depts},get reqs(){return reqs},reload:()=>reload()};
 window.PVUI={zoom:0,paper:'letter',refit:null};
 const ls=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k)||'';if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v)}catch(e){return ''}};
-let logs=[],st={seed:'',reset:true},dlCap=true,ready=false,current=null,pvDirty=false,booting=false,view=[];
+let logs=[],st={seed:'',reset:true},dlCap=true,ready=false,current=null,pvDirty=false,booting=false,view=[],depts=[],reqs=[];
 
 /* ---------- amount helpers ---------- */
 const O=['','One','Two','Three','Four','Five','Six','Seven','Eight','Nine','Ten','Eleven','Twelve','Thirteen','Fourteen','Fifteen','Sixteen','Seventeen','Eighteen','Nineteen'];
@@ -37,32 +37,36 @@ function nextPV(date){
 /* ---------- log ordering and filters ---------- */
 const DIR0={pv:'desc',date:'desc',requester:'asc',amount:'desc'};
 const LBL={pv:['Oldest first','Newest first'],date:['Oldest first','Newest first'],requester:['A \u2192 Z','Z \u2192 A'],amount:['Lowest first','Highest first']};
-let ord={sort:'pv',dir:'desc',req:'',from:'',to:''};
+let ord={sort:'pv',dir:'desc',req:'',from:'',to:'',status:'',dept:''};
 try{const o=JSON.parse(localStorage.getItem('pv_ord')||'null');if(o&&DIR0[o.sort]){ord.sort=o.sort;ord.dir=o.dir==='asc'?'asc':'desc'}}catch(e){}
-const ordQS=()=>{const p=new URLSearchParams({sort:ord.sort,dir:ord.dir});if(ord.req)p.set('requester',ord.req);if(ord.from)p.set('from',ord.from);if(ord.to)p.set('to',ord.to);return p.toString()};
+const ordQS=()=>{const p=new URLSearchParams({sort:ord.sort,dir:ord.dir});if(ord.req)p.set('requester',ord.req);if(ord.from)p.set('from',ord.from);if(ord.to)p.set('to',ord.to);if(ord.status)p.set('status',ord.status);if(ord.dept)p.set('department',ord.dept);return p.toString()};
 let viewSeq=0;
 async function loadView(){const n=++viewSeq;const v=await api('/vouchers?'+ordQS());if(n===viewSeq){view=v;renderLogs()}}
 async function reload(){await loadAll();reqOpts();await loadView();window.dispatchEvent(new Event('pv:data'))}
 function syncCtl(){
  $('#o-sort').value=ord.sort;$('#o-dir').textContent=LBL[ord.sort][ord.dir==='asc'?0:1]+(ord.dir==='asc'?' \u2191':' \u2193');
- $('#o-req').value=ord.req;$('#o-from').value=ord.from;$('#o-to').value=ord.to;
+ $('#o-req').value=ord.req;$('#o-from').value=ord.from;$('#o-to').value=ord.to;$('#o-status').value=ord.status;$('#o-dept').value=ord.dept;
  document.querySelectorAll('th[data-s]').forEach(t=>{t.textContent=t.dataset.l+(t.dataset.s===ord.sort?(ord.dir==='asc'?' \u25b2':' \u25bc'):'')})}
 function applyOrd(){try{localStorage.setItem('pv_ord',JSON.stringify({sort:ord.sort,dir:ord.dir}))}catch(e){}syncCtl();loadView().catch(e=>{if(e.status!==401)flash(e.message)})}
 function reqOpts(){
  const seen=new Map();logs.forEach(l=>{const k=l.requester.trim().toLowerCase();if(!seen.has(k))seen.set(k,l.requester.trim())});
  const sel=$('#o-req');
  sel.innerHTML='<option value="">All requesters</option>'+[...seen].sort((a,b)=>a[1].localeCompare(b[1])).map(([k,n])=>'<option value="'+esc(k)+'">'+esc(n)+'</option>').join('');
- if(!seen.has(ord.req))ord.req='';sel.value=ord.req}
+ if(!seen.has(ord.req))ord.req='';sel.value=ord.req;
+ const dsel=$('#o-dept');dsel.innerHTML='<option value="">All departments</option>'+depts.map(d=>'<option value="'+esc(d.id)+'">'+esc(d.name)+'</option>').join('');
+ if(!depts.some(d=>d.id===ord.dept))ord.dept='';dsel.value=ord.dept}
 
 /* ---------- voucher markup ---------- */
 function sheet(v){
  const amt=Number.isFinite(v.cents)?fmtAmt(v.cents):'',words=wordsOf(v.cents),dt=v.date?fmtDate(v.date):'';
  const pur=esc(v.purpose).replace(/\n/g,'<br>'),L='______________';
  const c3='<colgroup><col style="width:33.4%"><col style="width:33.3%"><col style="width:33.3%"></colgroup>';
- const copy=sub=>`<div class="pv"><h2>PAYMENT VOUCHER</h2>
+ const vd=v.status==='void',bl=v.lines&&v.lines.length>1?v.lines:null;
+ const extra=(bl?'<tr><td colspan="3"><b>Charged to:</b><span class="v sm">'+bl.map(l=>esc(l.category)+' &mdash; P'+fmtFull(l.cents)).join('<br>')+'</span></td></tr>':'')+(vd?'<tr><td colspan="3"><b>VOIDED:</b><span class="v sm">'+esc(v.voidReason||'')+'</span></td></tr>':'');
+ const copy=sub=>`<div class="pv">${vd?'<div class="voidmark">VOID</div>':''}<h2>PAYMENT VOUCHER</h2>
 <table>${c3}<tr><td><b>PV No.</b>&nbsp; ${esc(v.pv)}</td><td><b>Amount:</b> ${amt}</td><td><b>Date:</b> ${dt}</td></tr>
 <tr><td colspan="3"><b>Amount in Words:</b><span class="v">${esc(words)}</span></td></tr>
-<tr><td colspan="3"><b>Purpose:</b><span class="v">${pur}</span></td></tr>
+<tr><td colspan="3"><b>Purpose:</b><span class="v">${pur}</span></td></tr>${extra}
 <tr><td><b>Requested by:</b><span class="v">${esc(v.requester)}</span>${L}</td><td><b>Approved for Release:</b><span class="v"></span>${L}</td><td><b>Released Date:</b><span class="v"></span>${L}</td></tr></table>
 <table><colgroup><col style="width:50%"><col style="width:50%"></colgroup><tr><td><b>Cash Released: P${L}</b></td><td><b>Received by (Requester): ${L}</b></td></tr></table>
 <table><colgroup><col style="width:29%"><col style="width:24%"><col style="width:24%"><col style="width:23%"></colgroup><tr><th>LIQUIDATION</th><th>Amount</th><th>Date</th><th>Signature / Verification</th></tr><tr><td>Actual Expenses:</td><td>P__________</td><td>${L}</td><td>${L}</td></tr></table>
@@ -75,6 +79,9 @@ function paint(v){$('#paper').innerHTML=sheet(v);fit()}
 function fit(){const w=PVUI.paper==='a4'?794:816,z=PVUI.zoom;$('#paper').style.zoom=z||Math.min(1,($('#stage').clientWidth-24)/w);const pc=$('#z-pct');if(pc)pc.textContent=Math.round(parseFloat($('#paper').style.zoom)*100)+'%'}
 PVUI.refit=fit;
 
+const isAdmin=()=>document.body.dataset.role==='admin';
+const pending=l=>l.status!=='void'&&!!l.voidRequest&&l.voidRequest.status==='pending';
+
 /* ---------- API (talks to the Node backend) ---------- */
 async function api(path,opt){
  opt=opt||{};
@@ -84,7 +91,7 @@ async function api(path,opt){
  if(!r.ok)throw Object.assign(new Error((j&&j.error)||'Request failed'),{status:r.status});
  return j}
 function showLogin(){ready=false;booting=false;$('#login').classList.remove('hidden');$('#logout').classList.add('hidden')}
-async function loadAll(){logs=await api('/vouchers?sort=pv&dir=asc');const s=await api('/settings');st={seed:s.seed||'',reset:s.reset!==false};ready=true}
+async function loadAll(){logs=await api('/vouchers?sort=pv&dir=asc');depts=await api('/departments');reqs=await api('/requesters');const s=await api('/settings');st={seed:s.seed||'',reset:s.reset!==false};ready=true}
 
 /* ---------- UI ---------- */
 let mt;function flash(t,act){const m=$('#msg');m.textContent=t;if(act){const a=document.createElement('a');a.href='#';a.textContent=' '+act.label;a.style.cssText='color:inherit;font-weight:700;text-decoration:underline;margin-left:6px';a.onclick=e=>{e.preventDefault();m.classList.add('hidden');act.fn()};m.appendChild(a)}m.classList.remove('hidden');clearTimeout(mt);mt=setTimeout(()=>m.classList.add('hidden'),act?6000:3500)}
@@ -92,47 +99,78 @@ function openDrawer(id){$('#drawer').classList.add('open');$('#dbg').classList.a
 function closeDrawer(){$('#drawer').classList.remove('open');$('#dbg').classList.remove('open');$('#drawer').setAttribute('aria-hidden','true')}
 ['#open-log','#t-log'].forEach(s=>$(s).addEventListener('click',()=>openDrawer(current&&current.id)));
 $('#dr-x').addEventListener('click',closeDrawer);$('#dbg').addEventListener('click',closeDrawer);
-document.addEventListener('keydown',e=>{if(e.key==='Escape')closeDrawer()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(!$('#voidbox').classList.contains('hidden'))closeVoid();else closeDrawer()}});
 function defaults(){
- if(!$('#f-cat').value)$('#f-cat').value=ls('pv_lastcat');
+ {const f=document.querySelector('#lines .l-cat');if(f&&!f.value&&getLines().length===1&&!getLines()[0].a)f.value=ls('pv_lastcat')}
  $('#f-date').value=today();
  if(!pvDirty)$('#f-pv').value=nextPV($('#f-date').value);
  $('#pv-hint').textContent=st.reset?'Numbered by the month of the date requested.':'Numbering continues across months.'}
-function draftVal(){return{pv:$('#f-pv').value.trim(),date:$('#f-date').value,cents:parseCents($('#f-amt').value),purpose:$('#f-purpose').value.trim(),requester:$('#f-req').value.trim()}}
+/* ---------- account lines (a voucher can charge several accounts) ---------- */
+function lineRow(c,a){return '<div class="ln"><input class="l-cat" list="cats" placeholder="e.g. Supplies" autocomplete="off" value="'+esc(c||'')+'"><input class="l-amt" inputmode="decimal" placeholder="Amount (\u20b1) e.g. 1,500.00" autocomplete="off" value="'+esc(a||'')+'"><button class="btn sm l-x" type="button" title="Remove this account" aria-label="Remove this account">&times;</button></div>'}
+function lineUi(){const n=document.querySelectorAll('#lines .ln').length;document.querySelectorAll('#lines .l-x').forEach(b=>b.classList.toggle('hidden',n<2));$('#l-add').disabled=n>=10}
+function setLines(ls){$('#lines').innerHTML=(ls&&ls.length?ls:[{c:'',a:''}]).map(l=>lineRow(l.c,l.a)).join('');lineUi()}
+function getLines(){return [...document.querySelectorAll('#lines .ln')].map(r=>({c:r.querySelector('.l-cat').value.trim(),a:r.querySelector('.l-amt').value.trim()}))}
+function parsedLines(){
+ const raw=getLines().filter(l=>l.c||l.a),multi=raw.length>1;let ok=raw.length>0;
+ const lines=raw.map(l=>{const cents=parseCents(l.a);if(!Number.isFinite(cents)||(multi&&!l.c))ok=false;return{category:l.c,cents}});
+ return{ok,raw,lines,total:ok?lines.reduce((a,l)=>a+l.cents,0):NaN}}
+const normName=s=>String(s||'').replace(/\s+/g,' ').trim().toLowerCase();
+const findReq=n=>reqs.find(r=>normName(r.name)===normName(n));
+
+function draftVal(){const P=parsedLines();return{pv:$('#f-pv').value.trim(),date:$('#f-date').value,cents:P.total,lines:P.ok?P.lines:[],purpose:$('#f-purpose').value.trim(),requester:$('#f-req').value.trim()}}
 function refresh(){
- const v=draftVal(),amtTxt=$('#f-amt').value.trim();
+ const v=draftVal(),P=parsedLines(),rq=findReq(v.requester);v.department=rq?rq.department:'';
  $('#f-words').textContent=Number.isFinite(v.cents)?amtWords(v.cents):'\u2014';
+ $('#f-total').textContent=Number.isFinite(v.cents)?'\u20b1'+fmtFull(v.cents):'';
+ $('#req-hint').textContent=!v.requester?'':!rq?isAdmin()?'Not in the requester list. Add new requesters in Settings.':reqs.length?'Not in your department\u2019s requester list. Ask the admin to add them.':'Your account has no department or requesters yet. Ask the admin.':rq.active?'Department: '+rq.department:rq.name+' is no longer an active requester.';
  const dup=v.pv&&logs.some(l=>pvKey(l.pv)===pvKey(v.pv));
- $('#gen').disabled=!(ready&&v.pv&&v.date&&Number.isFinite(v.cents)&&v.purpose&&v.requester&&!dup);
- $('#gen-hint').textContent=!ready?'Loading your log\u2026':dup?'PV No. '+v.pv+' is already in the log.':(amtTxt&&!Number.isFinite(v.cents)?'Enter an amount greater than zero.':'');
+ $('#gen').disabled=!(ready&&v.pv&&v.date&&Number.isFinite(v.cents)&&v.purpose&&v.requester&&rq&&rq.active&&!dup);
+ $('#gen-hint').textContent=!ready?'Loading your log\u2026':dup?'PV No. '+v.pv+' is already in the log.':(P.raw.length&&!P.ok?(P.raw.length>1?'Each account needs a category and an amount above zero.':'Enter an amount greater than zero.'):'');
  if(!current)paint(v)}
-function reqList(){$('#cats').innerHTML=[...new Set(logs.map(l=>l.category).filter(Boolean))].sort().map(r=>'<option value="'+esc(r)+'">').join('');$('#reqs').innerHTML=[...new Set(logs.map(l=>l.requester))].sort().map(r=>'<option value="'+esc(r)+'">').join('')}
+function reqList(){
+ $('#cats').innerHTML=[...new Set(logs.flatMap(l=>l.lines.map(x=>x.category)).filter(Boolean))].sort().map(r=>'<option value="'+esc(r)+'">').join('');
+ $('#reqs').innerHTML=reqs.filter(r=>r.active).map(r=>'<option value="'+esc(r.name)+'" label="'+esc(r.department)+'">').join('')}
 function renderLogs(){
- $('#log-n').textContent='('+logs.length+')';
+ const live=l=>l.status!=='void';
+ const vrn=logs.filter(pending).length;$('#vr-btn').textContent='Void requests ('+vrn+')';$('#vr-btn').classList.toggle('hidden',!vrn);
+ $('#log-n').textContent='('+logs.filter(live).length+')';
  const q=$('#q').value.trim().toLowerCase();
- const list=view.filter(l=>!q||[l.pv,l.requester,l.category,l.purpose,l.date,fmtDate(l.date),fmtAmt(l.cents)].join(' ').toLowerCase().includes(q));
- const total=list.reduce((a,l)=>a+l.cents,0),filt=q||ord.req||ord.from||ord.to;
- $('#lg-title').textContent='Voucher log ('+(filt?list.length+' of '+logs.length:logs.length)+(list.length?' \u00b7 \u20b1'+fmtFull(total):'')+')';
- $('#rows').innerHTML=list.length?list.map(l=>`<tr class="${current&&current.id===l.id?'cur':''}"><td><input type="checkbox" class="rsel" value="${l.id}" aria-label="Select ${esc(l.pv)}"></td><td><b>${esc(l.pv)}</b></td><td>${fmtDate(l.date)}</td><td>${esc(l.requester)}</td><td><button class="chip" data-a="cat" data-id="${l.id}" title="Click to change category">${esc(l.category||'Uncategorized')}</button></td><td class="pur">${esc(l.purpose)}</td><td class="num">${fmtFull(l.cents)}</td><td class="act"><button class="btn sm" data-a="view" data-id="${l.id}">Open</button> <button class="btn sm" data-a="print" data-id="${l.id}">Print</button> <button class="btn sm dl ${dlCap?'':'hidden'}" data-a="pdf" data-id="${l.id}">PDF</button> <button class="btn sm danger" data-a="del" data-id="${l.id}">Delete</button></td></tr>`).join(''):'<tr><td colspan="8" class="empty">'+(logs.length?'No vouchers match these filters.':'No vouchers yet. Generated forms will be listed here.')+'</td></tr>';
+ const list=view.filter(l=>!q||[l.pv,l.requester,l.department,l.category,l.lines.map(x=>x.category).join(' '),l.purpose,l.voidReason,l.date,fmtDate(l.date),fmtAmt(l.cents)].join(' ').toLowerCase().includes(q));
+ const total=list.filter(live).reduce((a,l)=>a+l.cents,0),filt=q||ord.req||ord.from||ord.to||ord.status||ord.dept;
+ $('#lg-title').textContent='Voucher log ('+(filt?list.length+' of '+logs.length:logs.length)+(list.length?' \u00b7 \u20b1'+fmtFull(total)+' excl. voided':'')+')';
+ const row=l=>{
+  const vd=!live(l),multi=l.lines.length>1,pn=pending(l),rj=!vd&&l.voidRequest&&l.voidRequest.status==='rejected';
+  const cat=multi?'<span class="split" title="'+esc(l.lines.map(x=>x.category+' '+fmtFull(x.cents)).join('  |  '))+'">Split: '+esc(l.lines.map(x=>x.category).join(', '))+'</span>':(vd?'<span>'+esc(l.category||'Uncategorized')+'</span>':'<button class="chip" data-a="cat" data-id="'+l.id+'" title="Click to change category">'+esc(l.category||'Uncategorized')+'</button>');
+  const split=multi?'<small class="vr">'+l.lines.map(x=>esc(x.category)+' \u20b1'+fmtFull(x.cents)).join(' &middot; ')+'</small>':'';
+  const why=vd?'<small class="vr">Void reason: '+esc(l.voidReason)+(l.voidedBy?' ('+esc(l.voidedBy)+(l.voidedAt?', '+esc(String(l.voidedAt).slice(0,10)):'')+')':'')+'</small>':'';
+  const ask=pn?'<small class="vr">Void requested by '+esc(l.voidRequest.by)+': '+esc(l.voidRequest.reason)+'</small>':rj?'<small class="vr">Void request rejected'+(l.voidRequest.note?': '+esc(l.voidRequest.note):'')+'</small>':'';
+  const acts=vd?'':pn?' <button class="btn sm danger admin-only" data-a="approve" data-id="'+l.id+'">Approve</button> <button class="btn sm admin-only" data-a="reject" data-id="'+l.id+'">Reject</button>':' <button class="btn sm danger admin-only" data-a="void" data-id="'+l.id+'">Void</button> <button class="btn sm danger user-only" data-a="void" data-id="'+l.id+'">Request void</button>';
+  return `<tr class="${current&&current.id===l.id?'cur':''}${vd?' void':''}"><td class="admin-only"><input type="checkbox" class="rsel" value="${l.id}" aria-label="Select ${esc(l.pv)}"></td><td><b>${esc(l.pv)}</b>${vd?' <span class="vtag">VOID</span>':pn?' <span class="vtag">VOID REQUESTED</span>':''}</td><td>${fmtDate(l.date)}</td><td>${esc(l.requester)}${l.department?'<small class="dpt">'+esc(l.department)+'</small>':''}</td><td>${cat}</td><td class="pur">${esc(l.purpose)}${split}${why}${ask}</td><td class="num">${fmtFull(l.cents)}</td><td class="act"><button class="btn sm" data-a="view" data-id="${l.id}">Open</button> <button class="btn sm" data-a="print" data-id="${l.id}">Print</button> <button class="btn sm dl ${dlCap?'':'hidden'}" data-a="pdf" data-id="${l.id}">PDF</button>${acts}</td></tr>`};
+ $('#rows').innerHTML=list.length?list.map(row).join(''):'<tr><td colspan="8" class="empty">'+(logs.length?'No vouchers match these filters.':'No vouchers yet. Generated forms will be listed here.')+'</td></tr>';
  reqList()}
 function openRec(id){
  const r=logs.find(l=>l.id===id);if(!r)return;current=r;
  $('#draft').classList.add('hidden');$('#view').classList.remove('hidden');
  $('#v-title').textContent='PV No. '+r.pv;
- $('#v-meta').innerHTML='<b>'+esc(r.requester)+'</b> &middot; &#8369;'+fmtFull(r.cents)+' &middot; '+fmtDate(r.date);
+ $('#v-meta').innerHTML='<b>'+esc(r.requester)+'</b>'+(r.department?' ('+esc(r.department)+')':'')+' &middot; &#8369;'+fmtFull(r.cents)+' &middot; '+fmtDate(r.date)+(r.lines.length>1?'<br>'+r.lines.map(x=>esc(x.category)+' &#8369;'+fmtFull(x.cents)).join(' &middot; '):'');
+ const vd=r.status==='void';$('#v-badge').textContent=vd?'VOIDED':'Saved to log';$('#v-badge').classList.toggle('bad',vd);
+ $('#v-voidnote').classList.toggle('hidden',!vd);$('#v-voidnote').textContent=vd?'Reason: '+r.voidReason+(r.voidedBy?' \u2014 '+r.voidedBy:''):'';const pn=pending(r),q=r.voidRequest;
+ if(pn){$('#v-badge').textContent='Void requested';$('#v-badge').classList.add('bad')}
+ if(!vd&&q&&q.status!=='approved'){$('#v-voidnote').classList.remove('hidden');$('#v-voidnote').textContent=pn?'Requested by '+q.by+': '+q.reason:'Void request rejected'+(q.note?': '+q.note:'')}
+ $('#v-void').classList.toggle('hidden',vd);$('#v-void').textContent=pn?'Approve void request':'Void voucher';$('#v-rej').classList.toggle('hidden',!pn);$('#v-req').classList.toggle('hidden',vd||pn);
  paint(r);renderLogs();window.scrollTo({top:0,behavior:'smooth'})}
 function newVoucher(){
  current=null;pvDirty=false;ls('pv_draft',null);$('#draft-chip').classList.add('hidden');
- ['#f-amt','#f-purpose','#f-req','#f-cat'].forEach(s=>$(s).value='');
+ ['#f-purpose','#f-req'].forEach(s=>$(s).value='');setLines();
  $('#view').classList.add('hidden');$('#draft').classList.remove('hidden');
  defaults();refresh();renderLogs()}
 
 async function generate(){
  const v=draftVal();if($('#gen').disabled)return;$('#gen').disabled=true;
  let rec;
- try{rec=await api('/vouchers',{method:'POST',body:{pv:pvDirty?v.pv:'',date:v.date,amount:(v.cents/100).toFixed(2),purpose:v.purpose,requester:v.requester,category:$('#f-cat').value.trim()}})}
+ try{rec=await api('/vouchers',{method:'POST',body:{pv:pvDirty?v.pv:'',date:v.date,lines:v.lines.map(l=>({category:l.category,amount:(l.cents/100).toFixed(2)})),purpose:v.purpose,requester:v.requester}})}
  catch(e){if(e.status===409){try{await loadAll()}catch(x){}pvDirty=false;defaults()}refresh();return flash(e.message)}
- ls('pv_lastcat',rec.category||v.category||'');ls('pv_draft',null);try{await reload()}catch(e){logs.push(rec)}openRec(rec.id);flash('Saved to log.',{label:'View in log',fn:()=>openDrawer(rec.id)})}
+ ls('pv_lastcat',rec.category&&rec.category!=='Multiple'?rec.category:'');ls('pv_draft',null);try{await reload()}catch(e){logs.push(rec)}openRec(rec.id);flash('Saved to log.',{label:'View in log',fn:()=>openDrawer(rec.id)})}
 
 async function save(name,data){
  const type=/\.pdf$/.test(name)?'application/pdf':'application/octet-stream';
@@ -153,8 +191,11 @@ async function pdf(rec){
 function doPrint(){try{window.print()}catch(e){flash('Printing is not available here. Download the PDF instead.')}}
 
 /* ---------- events ---------- */
-['#f-pv','#f-date','#f-amt','#f-purpose','#f-req'].forEach(s=>$(s).addEventListener('input',()=>{if(s==='#f-pv')pvDirty=true;if(s==='#f-date'&&!pvDirty&&$('#f-date').value)$('#f-pv').value=nextPV($('#f-date').value);refresh()}));
-$('#f-amt').addEventListener('blur',()=>{const c=parseCents($('#f-amt').value);if(Number.isFinite(c))$('#f-amt').value=fmtFull(c);refresh()});
+['#f-pv','#f-date','#f-purpose','#f-req'].forEach(s=>$(s).addEventListener('input',()=>{if(s==='#f-pv')pvDirty=true;if(s==='#f-date'&&!pvDirty&&$('#f-date').value)$('#f-pv').value=nextPV($('#f-date').value);refresh()}));
+$('#lines').addEventListener('input',()=>{refresh();saveDraft()});
+$('#lines').addEventListener('focusout',e=>{if(!e.target.classList.contains('l-amt'))return;const c=parseCents(e.target.value);if(Number.isFinite(c))e.target.value=fmtFull(c);refresh();saveDraft()});
+$('#lines').addEventListener('click',e=>{const b=e.target.closest('.l-x');if(!b)return;b.parentNode.remove();lineUi();refresh();saveDraft()});
+$('#l-add').addEventListener('click',()=>{if(document.querySelectorAll('#lines .ln').length>=10)return;$('#lines').insertAdjacentHTML('beforeend',lineRow('',''));lineUi();const r=document.querySelectorAll('#lines .ln');r[r.length-1].querySelector('.l-cat').focus();refresh()});
 $('#gen').addEventListener('click',generate);
 $('#v-new').addEventListener('click',newVoucher);
 $('#v-print').addEventListener('click',doPrint);
@@ -165,7 +206,9 @@ $('#o-dir').addEventListener('click',()=>{ord.dir=ord.dir==='asc'?'desc':'asc';a
 $('#o-req').addEventListener('change',()=>{ord.req=$('#o-req').value;applyOrd()});
 $('#o-from').addEventListener('change',()=>{ord.from=$('#o-from').value;applyOrd()});
 $('#o-to').addEventListener('change',()=>{ord.to=$('#o-to').value;applyOrd()});
-$('#o-clear').addEventListener('click',()=>{ord.req='';ord.from='';ord.to='';$('#q').value='';applyOrd()});
+$('#o-status').addEventListener('change',()=>{ord.status=$('#o-status').value;applyOrd()});
+$('#o-dept').addEventListener('change',()=>{ord.dept=$('#o-dept').value;applyOrd()});
+$('#o-clear').addEventListener('click',()=>{ord.req='';ord.from='';ord.to='';ord.status='';ord.dept='';$('#q').value='';applyOrd()});
 document.querySelector('.lg thead').addEventListener('click',e=>{const t=e.target.closest('th[data-s]');if(!t)return;const k=t.dataset.s;if(ord.sort===k)ord.dir=ord.dir==='asc'?'desc':'asc';else{ord.sort=k;ord.dir=DIR0[k]}applyOrd()});
 function bulkUi(){const n=document.querySelectorAll('.rsel:checked').length;$('#bulk').classList.toggle('hidden',!n);$('#bulk-n').textContent=n+' selected'}
 $('#rows').addEventListener('change',e=>{if(e.target.classList.contains('rsel'))bulkUi()});
@@ -182,10 +225,8 @@ $('#rows').addEventListener('click',async e=>{
  if(b.dataset.a==='view'){openRec(id);closeDrawer()}
  else if(b.dataset.a==='print'){openRec(id);closeDrawer();setTimeout(doPrint,300)}
  else if(b.dataset.a==='pdf')pdf(r);
- else if(b.dataset.a==='del'){
-  if(!b.dataset.arm){b.dataset.arm=1;b.textContent='Confirm?';setTimeout(()=>{if(b.isConnected){delete b.dataset.arm;b.textContent='Delete'}},3000);return}
-  try{await api('/vouchers/'+id,{method:'DELETE'});await reload()}catch(x){return flash(x.message)}
-  if(current&&current.id===id)newVoucher();else{defaults();refresh()}renderLogs();flash('Deleted '+r.pv)}});
+ else if(b.dataset.a==='void')openVoid(r);
+ else if(b.dataset.a==='approve'||b.dataset.a==='reject')decide(r,b.dataset.a)});
 $('#x-csv').addEventListener('click',()=>{if(!view.length)return flash('Nothing to export for this view.');location.href='/api/export.csv?'+ordQS()});
 $('#x-json').addEventListener('click',()=>{location.href='/api/backup.json'});
 $('#x-restore').addEventListener('click',()=>$('#x-file').click());
@@ -202,17 +243,46 @@ $('#s-save').addEventListener('click',async()=>{
 if(window.ResizeObserver)new ResizeObserver(fit).observe($('#stage'));else addEventListener('resize',fit);
 
 /* ---------- start ---------- */
-defaults();refresh();syncCtl();renderLogs();
-const DF=['#f-amt','#f-purpose','#f-cat','#f-req'];
-function saveDraft(){if(current)return;const d={};DF.forEach(s=>d[s]=$(s).value);ls('pv_draft',d['#f-amt']||d['#f-purpose']||d['#f-req']?JSON.stringify(d):null)}
-function restoreDraft(){try{const d=JSON.parse(ls('pv_draft')||'null');if(!d)return;DF.forEach(s=>{if(d[s])$(s).value=d[s]});$('#draft-chip').classList.remove('hidden');refresh()}catch(e){}}
-DF.forEach(s=>$(s).addEventListener('input',saveDraft));
-$('#draft-x').addEventListener('click',e=>{e.preventDefault();DF.forEach(s=>$(s).value='');ls('pv_draft',null);$('#draft-chip').classList.add('hidden');defaults();refresh()});
+setLines();defaults();refresh();syncCtl();renderLogs();
+function saveDraft(){if(current)return;const d={p:$('#f-purpose').value,r:$('#f-req').value,l:getLines()};ls('pv_draft',d.p||d.r||d.l.some(x=>x.c||x.a)?JSON.stringify(d):null)}
+function restoreDraft(){try{const d=JSON.parse(ls('pv_draft')||'null');if(!d)return;
+ if(d.l){$('#f-purpose').value=d.p||'';$('#f-req').value=d.r||'';setLines(d.l)}
+ else{$('#f-purpose').value=d['#f-purpose']||'';$('#f-req').value=d['#f-req']||'';setLines([{c:d['#f-cat']||'',a:d['#f-amt']||''}])}
+ $('#draft-chip').classList.remove('hidden');refresh()}catch(e){}}
+['#f-purpose','#f-req'].forEach(s=>$(s).addEventListener('input',saveDraft));
+$('#draft-x').addEventListener('click',e=>{e.preventDefault();['#f-purpose','#f-req'].forEach(s=>$(s).value='');setLines();ls('pv_draft',null);$('#draft-chip').classList.add('hidden');defaults();refresh()});
+
+/* ---------- voiding (vouchers are never deleted) ---------- */
+let voidTarget=null;
+function openVoid(r){voidTarget=r;const ad=isAdmin();$('#void-t').textContent=(ad?'Void PV No. ':'Request to void PV No. ')+r.pv;$('#void-ok').textContent=ad?'Void voucher':'Send to admin';
+ $('#void-help').textContent=ad?'A voided voucher stays in the records and keeps its PV number, but is left out of all totals. This cannot be undone.':'The admin will review your request. The voucher stays active until it is approved.';$('#void-m').textContent=r.requester+' \u00b7 \u20b1'+fmtFull(r.cents)+' \u00b7 '+fmtDate(r.date);$('#void-reason').value='';$('#void-err').textContent='';$('#void-ok').disabled=true;$('#voidbox').classList.remove('hidden');setTimeout(()=>$('#void-reason').focus(),50)}
+function closeVoid(){$('#voidbox').classList.add('hidden');voidTarget=null}
+$('#void-reason').addEventListener('input',()=>{$('#void-ok').disabled=$('#void-reason').value.trim().length<5});
+$('#void-x').addEventListener('click',closeVoid);
+$('#v-void').addEventListener('click',()=>current&&(pending(current)?decide(current,'approve'):openVoid(current)));
+$('#v-req').addEventListener('click',()=>current&&openVoid(current));
+$('#v-rej').addEventListener('click',()=>current&&decide(current,'reject'));
+async function decide(r,action){
+ let note='';
+ if(action==='approve'){if(!confirm('Void PV No. '+r.pv+'? This cannot be undone.\n\nReason: '+r.voidRequest.reason))return}
+ else{note=prompt('Reject the void request for PV No. '+r.pv+'. Note to the user (optional):','');if(note===null)return}
+ try{await api('/vouchers/'+r.id+'/void-request/'+action,{method:'POST',body:{note}});await reload();if(current&&current.id===r.id)openRec(r.id);flash(action==='approve'?'Voided '+r.pv:'Request rejected.')}
+ catch(x){flash(x.message)}}
+$('#vr-btn').addEventListener('click',()=>{ord.req='';ord.from='';ord.to='';ord.dept='';ord.status='pending';$('#q').value='';applyOrd();openDrawer()});
+// Pick up new requests and decisions without a manual refresh.
+setInterval(async()=>{
+ if(!ready||document.hidden||!$('#voidbox').classList.contains('hidden')||document.querySelector('.ci,.rsel:checked'))return;
+ try{await reload();if(current){const r=logs.find(l=>l.id===current.id);if(r&&JSON.stringify(r)!==JSON.stringify(current))openRec(r.id)}}catch(e){}},60000);
+$('#void-ok').addEventListener('click',async()=>{if(!voidTarget)return;const r=voidTarget;$('#void-ok').disabled=true;
+ try{await api('/vouchers/'+r.id+(isAdmin()?'/void':'/void-request'),{method:'POST',body:{reason:$('#void-reason').value.trim()}});closeVoid();await reload();
+  if(current&&current.id===r.id)openRec(r.id);else{defaults();refresh()}flash(isAdmin()?'Voided '+r.pv:'Request sent to the admin.')}
+ catch(x){$('#void-err').textContent=x.message;$('#void-ok').disabled=r.status==='void'}});
 $('#t-print').addEventListener('click',doPrint);
 $('#t-pdf').addEventListener('click',()=>current?pdf(current):flash('Generate the voucher first, then download.'));
 async function boot(){
  if(booting)return;booting=true;$('#login').classList.add('hidden');$('#logout').classList.remove('hidden');
- try{await reload()}catch(e){booting=false;if(e.status!==401)flash('Could not load the log: '+e.message);return}
+ try{const me=await api('/me');document.body.dataset.role=me.role;document.body.dataset.user=me.name;await reload()}catch(e){booting=false;if(e.status!==401)flash('Could not load the log: '+e.message);return}
+ window.dispatchEvent(new Event('pv:role'));
  $('#s-seed').value=st.seed||'';$('#s-reset').checked=st.reset!==false;
  if(!current){defaults();restoreDraft();refresh()}renderLogs()}
 $('#login-form').addEventListener('submit',async e=>{

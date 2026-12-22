@@ -210,3 +210,6 @@ small.dpt,small.vr{display:block;color:var(--muted);font-size:calc(11px*var(--fs
 .lines .lh{display:none}
 .lines .ln{grid-template-columns:1fr 34px;gap:6px;padding-bottom:8px;margin-bottom:8px;border-bottom:1px dashed var(--border)}
 .lines .ln .l-cat{grid-column:1/-1}
+
+body[data-role=admin] .user-only{display:none!important}
+#nu-list .u{flex-wrap:wrap}#nu-list .u span{flex-wrap:wrap}#nu-list .u select{width:auto;max-width:150px}

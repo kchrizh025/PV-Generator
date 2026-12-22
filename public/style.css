@@ -169,3 +169,47 @@ html[data-side="left"] #drawer{left:auto;right:0;border-right:0;border-left:1px 
  .stage{border:0;padding:0;background:none}.pw{overflow:visible}.grid.collapsed #leftcol{display:none}
  .paper{zoom:1!important;box-shadow:none;margin:0}
 }
+
+/* roles: everything marked admin-only is hidden unless signed in as admin (the server enforces this too) */
+body:not([data-role=admin]) .admin-only{display:none!important}
+body:not([data-role=admin]) .chip{pointer-events:none;background:none;color:inherit;font-weight:400;padding:0}
+#nu-list .u{display:flex;gap:6px;align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border)}
+#nu-list .u b{overflow:hidden;text-overflow:ellipsis}
+#nu-list .u span{display:flex;gap:6px;flex:none}
+
+/* ---- split expense lines ---- */
+.lines{margin:0 0 12px}
+.lines .lh,.lines .ln{display:grid;grid-template-columns:1fr 120px 34px;gap:6px;align-items:center}
+.lines .lh{font-size:calc(12px*var(--fs,1));font-weight:600;color:var(--muted);margin-bottom:4px}
+.lines .ln{margin-bottom:6px}
+.lines .ln input{margin:0;min-width:0}
+.lines .l-amt{text-align:right}
+.lines .l-x{padding:2px 0}
+.lines .hint{margin:6px 0 0}
+/* ---- voided vouchers ---- */
+tr.void td{color:var(--muted)}
+tr.void td.num{text-decoration:line-through}
+.vtag{display:inline-block;background:var(--danger);color:#fff;border-radius:4px;font-size:calc(10px*var(--fs,1));font-weight:700;padding:1px 5px;vertical-align:middle}
+small.dpt,small.vr{display:block;color:var(--muted);font-size:calc(11px*var(--fs,1));font-weight:400}
+.split{font-size:calc(12px*var(--fs,1));font-weight:600}
+.badge.bad{background:var(--danger);color:#fff}
+.voidnote{color:var(--danger);font-weight:600}
+#voidbox{position:fixed;inset:0;background:rgba(0,0,0,.5);display:grid;place-items:center;z-index:40;padding:16px}
+#voidbox .card{width:100%;max-width:430px;margin:0}
+.paper .pv{position:relative}
+.paper .voidmark{position:absolute;top:34%;left:50%;transform:translate(-50%,-50%) rotate(-24deg);font:bold 84pt/1 Arial,Helvetica,sans-serif;letter-spacing:8px;color:#b00020;border:7px solid #b00020;border-radius:12px;padding:2px 26px;opacity:.3;pointer-events:none;z-index:2}
+.pv .v.sm{font-size:9pt;line-height:1.25}
+/* ---- requesters settings ---- */
+#rq-list .dh{display:flex;gap:6px;align-items:center;justify-content:space-between;margin:12px 0 4px;font-weight:700}
+#rq-list .dh span{display:flex;gap:6px}
+#rq-list .rr{display:flex;gap:6px;align-items:center;justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--border)}
+#rq-list .rr.off b{color:var(--muted);text-decoration:line-through}
+#rq-list .rr span{display:flex;gap:6px;align-items:center;flex:none}
+#rq-list select{max-width:130px}
+/* account lines: category on its own row so it is never cut off in the narrow form column */
+.lines .lh{display:none}
+.lines .ln{grid-template-columns:1fr 34px;gap:6px;padding-bottom:8px;margin-bottom:8px;border-bottom:1px dashed var(--border)}
+.lines .ln .l-cat{grid-column:1/-1}
+
+body[data-role=admin] .user-only{display:none!important}
+#nu-list .u{flex-wrap:wrap}#nu-list .u span{flex-wrap:wrap}#nu-list .u select{width:auto;max-width:150px}

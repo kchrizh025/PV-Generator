@@ -91,6 +91,10 @@ A "void" status that keeps the number would avoid that; it is not part of PV2.
 - Preview toolbar: zoom, Letter/A4, print, PDF, hide form. Drafts and the last-used category are remembered in the browser.
 - Settings: Theme / Text / Layout / Background tabs, System theme, Compact density.
 
+## User departments and void requests
+
+Run `migrations/006_user_departments_void_requests.sql` before deploying. Users see and create vouchers for their own department only and can request a void; the admin approves or rejects it.
+
 ## Roles, voiding, departments (latest update)
 
 Run these once in the Supabase SQL Editor, in order: `migrations/004_users.sql`, then `migrations/005_void_departments_lines.sql`.

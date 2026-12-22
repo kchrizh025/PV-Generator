@@ -98,9 +98,9 @@ test('admin adds users; users can create vouchers but nothing else', async () =>
   assert.equal((await call('POST', '/api/users', { username: 'ab', password: 'longenough1' })).s, 400);
   assert.equal((await call('POST', '/api/users', { username: 'maria', password: 'short' })).s, 400);
   assert.equal((await call('POST', '/api/users', { username: 'ADMIN', password: 'longenough1' })).s, 409);
-  const u = await call('POST', '/api/users', { username: 'Maria', password: 'longenough1' });
+  const u = await call('POST', '/api/users', { username: 'Maria', password: 'longenough1', departmentId: fake.tables.departments[0].id });
   assert.equal(u.s, 201);
-  assert.equal((await call('POST', '/api/users', { username: 'maria', password: 'longenough1' })).s, 409);
+  assert.equal((await call('POST', '/api/users', { username: 'maria', password: 'longenough1', departmentId: fake.tables.departments[0].id })).s, 409);
   assert.equal((await call('GET', '/api/users')).b.length, 1);
   assert.ok(!JSON.stringify(fake.tables.app_users).includes('longenough1')); // stored hashed
 
@@ -198,4 +198,37 @@ test('restore brings back lines, void status and departments', async () => {
   const a = all.find(v => v.pv === copy(split).pv), b = all.find(v => v.pv === copy(voided).pv);
   assert.equal(a.lines.length, 2); assert.equal(a.cents, split.cents);
   assert.equal(b.status, 'void'); assert.equal(b.voidReason, voided.voidReason);
+});
+
+test('users see only their department and request voids for the admin to decide', async () => {
+  cookie = ''; await call('POST', '/api/login', { username: 'admin', password: 'pw123' });
+  const sales = (await call('POST', '/api/departments', { name: 'Sales Team' })).b;
+  await call('POST', '/api/requesters', { name: 'Sally Cruz', departmentId: sales.id });
+  assert.equal((await call('POST', '/api/users', { username: 'nodept', password: 'longenough1' })).s, 400);
+  assert.equal((await call('POST', '/api/users', { username: 'sam', password: 'longenough1', departmentId: sales.id })).s, 201);
+  const other = (await call('GET', '/api/vouchers')).b.find(v => v.departmentId !== sales.id);
+  const admin = cookie;
+
+  cookie = ''; await call('POST', '/api/login', { username: 'sam', password: 'longenough1' });
+  const user = cookie;
+  assert.equal((await make({})).s, 403); // another department's requester
+  const own = (await make({ requester: 'Sally Cruz' })).b;
+  assert.deepEqual((await call('GET', '/api/vouchers?department=' + other.departmentId)).b.map(v => v.id), [own.id]);
+  assert.deepEqual((await call('GET', '/api/requesters')).b.map(r => r.name), ['Sally Cruz']);
+  assert.equal((await call('GET', '/api/departments')).b.length, 1);
+  assert.equal((await call('POST', `/api/vouchers/${other.id}/void-request`, { reason: 'wrong amount' })).s, 404);
+  assert.equal((await call('POST', `/api/vouchers/${own.id}/void-request`, { reason: 'wrong amount' })).s, 200);
+  assert.equal((await call('POST', `/api/vouchers/${own.id}/void-request`, { reason: 'wrong amount' })).s, 409);
+  assert.equal((await call('POST', `/api/vouchers/${own.id}/void-request/approve`)).s, 403);
+
+  cookie = admin;
+  assert.deepEqual((await call('GET', '/api/vouchers?status=pending')).b.map(v => v.id), [own.id]);
+  assert.equal((await call('POST', `/api/vouchers/${own.id}/void-request/reject`, { note: 'keep it' })).s, 200);
+  cookie = user;
+  assert.equal((await call('GET', '/api/vouchers')).b[0].voidRequest.note, 'keep it');
+  assert.equal((await call('POST', `/api/vouchers/${own.id}/void-request`, { reason: 'duplicate request' })).s, 200);
+  cookie = admin;
+  assert.equal((await call('POST', `/api/vouchers/${own.id}/void-request/approve`)).s, 200);
+  const done = (await call('GET', '/api/vouchers')).b.find(v => v.id === own.id);
+  assert.equal(done.status, 'void'); assert.equal(done.voidReason, 'duplicate request');
 });

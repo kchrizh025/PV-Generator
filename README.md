@@ -80,3 +80,27 @@ To roll back, `git revert` the commit; the extra database columns do no harm to 
 ### Not changed
 Deleting a voucher still removes it, so its number can be reused if it was the highest in its month.
 A "void" status that keeps the number would avoid that; it is not part of PV2.
+
+## Settings & Reports (added)
+- Side gear button: dark/light, theme color (light mode), fonts, text size, left/right/hide, background pattern or photo.
+- Reports tab: Monthly, Per category, Highest expenses ranked (monthly); export CSV or print.
+- Run `migrations/003_category.sql` once in Supabase to add the Category column.
+
+## Phase 2
+- Click a category chip in the log to rename it; tick rows for bulk category changes.
+- Preview toolbar: zoom, Letter/A4, print, PDF, hide form. Drafts and the last-used category are remembered in the browser.
+- Settings: Theme / Text / Layout / Background tabs, System theme, Compact density.
+
+## User departments and void requests
+
+Run `migrations/006_user_departments_void_requests.sql` before deploying. Users see and create vouchers for their own department only and can request a void; the admin approves or rejects it.
+
+## Roles, voiding, departments (latest update)
+
+Run these once in the Supabase SQL Editor, in order: `migrations/004_users.sql`, then `migrations/005_void_departments_lines.sql`.
+
+- Admin (ADMIN_USER / ADMIN_PASSWORD) sees everything: Reports, Settings, Users, Requesters, voiding, backup/restore.
+- Users (added by the admin) can only create, view and print vouchers.
+- Vouchers are never deleted; the admin voids them with a required reason. Voided PV numbers are not reused.
+- Every requester belongs to a department (Settings > Requesters). Vouchers can only be made for listed requesters.
+- A voucher can charge several accounts (+ Add another account); reports count each account separately.

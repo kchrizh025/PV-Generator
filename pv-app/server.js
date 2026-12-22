@@ -64,16 +64,22 @@ async function auth(req, res, next) {
     const t = jwt.verify(req.cookies.pv_session, JWT_SECRET);
     if (t.r === 'admin') { if (t.u !== ADMIN_USER) throw new Error('admin changed'); }
     else { // a removed user is signed out immediately
-      const { data, error } = await db.from('app_users').select('id').eq('id', t.id).maybeSingle();
+      const { data, error } = await db.from('app_users').select('id,department_id').eq('id', t.id).maybeSingle();
       if (error) return res.status(500).json({ error: 'Database error. Check the server logs.' });
       if (!data) throw new Error('user removed');
+      req.dept = data.department_id || '';
     }
-    req.who = { name: t.u, role: t.r === 'admin' ? 'admin' : 'user' };
+    req.who = { name: t.u, role: t.r === 'admin' ? 'admin' : 'user', dept: req.dept || '' };
     next();
   } catch (e) { res.status(401).json({ error: 'Not signed in.' }); }
 }
 const adminOnly = (req, res, next) => req.who && req.who.role === 'admin' ? next() : res.status(403).json({ error: 'Admin access only.' });
-app.get('/api/me', auth, (req, res) => res.json({ ok: true, role: req.who.role, name: req.who.name }));
+const isUser = req => req.who.role !== 'admin';
+const mine = (req, departmentId) => !isUser(req) || (!!req.who.dept && departmentId === req.who.dept);
+app.get('/api/me', auth, ah(async (req, res) => {
+  const d = isUser(req) ? (await allDepartments()).find(x => x.id === req.who.dept) : null;
+  res.json({ ok: true, role: req.who.role, name: req.who.name, department: d ? d.name : '' });
+}));
 
 /* ---------- data helpers ---------- */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -104,7 +110,8 @@ const toApi = (r, lines, dm) => {
     departmentId: r.department_id || '', department: (dm && dm.get(r.department_id)) || '',
     category: ls.length === 1 ? ls[0].category : 'Multiple', lines: ls,
     status: r.status === 'void' ? 'void' : 'active', voidReason: r.void_reason || '', voidedAt: r.voided_at || '', voidedBy: r.voided_by || '',
-    createdAt: r.created_at
+    createdAt: r.created_at,
+    voidRequest: r.void_req_status ? { status: r.void_req_status, reason: r.void_req_reason || '', by: r.void_req_by || '', at: r.void_req_at || '', note: r.void_req_note || '' } : null
   };
 };
 
@@ -146,7 +153,7 @@ function listParams(q) {
     requester: String(q.requester || '').trim().toLowerCase(),
     from: isDay(String(q.from || '')) ? String(q.from) : '',
     to: isDay(String(q.to || '')) ? String(q.to) : '',
-    status: ['active', 'void'].includes(q.status) ? q.status : '',
+    status: ['active', 'void', 'pending'].includes(q.status) ? q.status : '',
     department: UUID.test(String(q.department || '')) ? String(q.department) : ''
   };
 }
@@ -157,7 +164,8 @@ async function allVouchers(params) {
     if (p.requester) q = q.eq('requester_norm', p.requester);
     if (p.from) q = q.gte('voucher_date', p.from);
     if (p.to) q = q.lte('voucher_date', p.to);
-    if (p.status) q = q.eq('status', p.status);
+    if (p.status === 'pending') q = q.eq('status', 'active').eq('void_req_status', 'pending');
+    else if (p.status) q = q.eq('status', p.status);
     if (p.department) q = q.eq('department_id', p.department);
     for (const c of SORTS[p.sort]) q = q.order(c, { ascending: p.asc, nullsFirst: false });
     return q.order('created_at', { ascending: p.asc }).order('id', { ascending: p.asc }).range(a, b);
@@ -194,7 +202,10 @@ async function setCategory(ids, category) {
 }
 
 /* ---------- API ---------- */
-app.get('/api/vouchers', auth, ah(async (req, res) => res.json(await allVouchers(req.query))));
+app.get('/api/vouchers', auth, ah(async (req, res) => {
+  if (isUser(req) && !req.who.dept) return res.json([]); // no department assigned: sees nothing
+  res.json(await allVouchers(isUser(req) ? Object.assign({}, req.query, { department: req.who.dept }) : req.query));
+}));
 
 app.get('/api/next-pv', auth, ah(async (req, res) => {
   const date = isDay(String(req.query.date || '')) ? String(req.query.date) : L.today(TZ);
@@ -227,6 +238,8 @@ app.post('/api/vouchers', auth, ah(async (req, res) => {
   if (!rq) return res.status(400).json({ error: 'Requester "' + name + '" is not in the requester list. Ask the admin to add them in Settings.' });
   if (rq.active === false) return res.status(400).json({ error: rq.name + ' is no longer an active requester.' });
 
+  if (!mine(req, rq.department_id)) return res.status(403).json({ error: 'You can only make vouchers for your own department.' });
+
   const s = await getSettings();
   for (let i = 0; i < 6; i++) { // retry if two requests grab the same number
     const pv = manual || await nextNumber(date, s);
@@ -253,11 +266,39 @@ app.post('/api/vouchers/:id/void', auth, adminOnly, ah(async (req, res) => {
   if (!UUID.test(req.params.id)) return res.status(400).json({ error: 'Bad id.' });
   const reason = cleanName((req.body || {}).reason).slice(0, 500);
   if (reason.length < 5) return res.status(400).json({ error: 'A reason (at least 5 characters) is required to void a voucher.' });
-  const { data: v, error } = await db.from('vouchers').select('id,status').eq('id', req.params.id).maybeSingle();
+  const { data: v, error } = await db.from('vouchers').select('id,status,void_req_status').eq('id', req.params.id).maybeSingle();
   if (error) throw error;
   if (!v) return res.status(404).json({ error: 'Voucher not found.' });
   if (v.status === 'void') return res.status(409).json({ error: 'This voucher is already voided.' });
-  const up = await db.from('vouchers').update({ status: 'void', void_reason: reason, voided_at: new Date().toISOString(), voided_by: req.who.name }).eq('id', req.params.id).eq('status', 'active');
+  const up = await db.from('vouchers').update({ status: 'void', void_reason: reason, voided_at: new Date().toISOString(), voided_by: req.who.name, void_req_status: v.void_req_status === 'pending' ? 'approved' : v.void_req_status || null }).eq('id', req.params.id).eq('status', 'active');
+  if (up.error) throw up.error;
+  res.json({ ok: true });
+}));
+
+// Users ask for a void; only the admin can approve or reject it.
+app.post('/api/vouchers/:id/void-request', auth, ah(async (req, res) => {
+  if (!UUID.test(req.params.id)) return res.status(400).json({ error: 'Bad id.' });
+  const reason = cleanName((req.body || {}).reason).slice(0, 500);
+  if (reason.length < 5) return res.status(400).json({ error: 'A reason (at least 5 characters) is required.' });
+  const { data: v, error } = await db.from('vouchers').select('id,status,department_id,void_req_status').eq('id', req.params.id).maybeSingle();
+  if (error) throw error;
+  if (!v || !mine(req, v.department_id)) return res.status(404).json({ error: 'Voucher not found.' });
+  if (v.status === 'void') return res.status(409).json({ error: 'This voucher is already voided.' });
+  if (v.void_req_status === 'pending') return res.status(409).json({ error: 'A void request is already waiting for the admin.' });
+  const up = await db.from('vouchers').update({ void_req_status: 'pending', void_req_reason: reason, void_req_by: req.who.name, void_req_at: new Date().toISOString(), void_req_note: null }).eq('id', v.id);
+  if (up.error) throw up.error;
+  res.json({ ok: true });
+}));
+app.post('/api/vouchers/:id/void-request/:action', auth, adminOnly, ah(async (req, res) => {
+  const { id, action } = req.params;
+  if (!UUID.test(id) || !['approve', 'reject'].includes(action)) return res.status(400).json({ error: 'Bad request.' });
+  const { data: v, error } = await db.from('vouchers').select('id,status,void_req_status,void_req_reason').eq('id', id).maybeSingle();
+  if (error) throw error;
+  if (!v || v.status === 'void' || v.void_req_status !== 'pending') return res.status(409).json({ error: 'There is no pending void request for this voucher.' });
+  const patch = action === 'approve'
+    ? { status: 'void', void_reason: v.void_req_reason, voided_at: new Date().toISOString(), voided_by: req.who.name, void_req_status: 'approved' }
+    : { void_req_status: 'rejected', void_req_note: cleanName((req.body || {}).note).slice(0, 500) || null };
+  const up = await db.from('vouchers').update(patch).eq('id', id).eq('status', 'active');
   if (up.error) throw up.error;
   res.json({ ok: true });
 }));
@@ -287,7 +328,7 @@ app.put('/api/settings', auth, adminOnly, ah(async (req, res) => {
 
 /* ---------- departments and requesters ---------- */
 const deptApi = d => ({ id: d.id, name: d.name, active: d.active !== false });
-app.get('/api/departments', auth, ah(async (req, res) => res.json((await allDepartments()).map(deptApi))));
+app.get('/api/departments', auth, ah(async (req, res) => res.json((await allDepartments()).filter(d => mine(req, d.id)).map(deptApi))));
 app.post('/api/departments', auth, adminOnly, ah(async (req, res) => {
   const name = cleanName((req.body || {}).name);
   if (name.length < 2 || name.length > 60) return res.status(400).json({ error: 'Department name: 2-60 characters.' });
@@ -320,7 +361,7 @@ app.patch('/api/departments/:id', auth, adminOnly, ah(async (req, res) => {
 const reqApi = (r, dm) => ({ id: r.id, name: r.name, departmentId: r.department_id, department: (dm && dm.get(r.department_id)) || '', active: r.active !== false });
 app.get('/api/requesters', auth, ah(async (req, res) => {
   const dm = new Map((await allDepartments()).map(d => [d.id, d.name]));
-  res.json((await allRequesters()).map(r => reqApi(r, dm)));
+  res.json((await allRequesters()).filter(r => mine(req, r.department_id)).map(r => reqApi(r, dm)));
 }));
 async function deptOk(id) {
   if (!UUID.test(String(id || ''))) return false;
@@ -426,14 +467,17 @@ const NAME_OK = /^[A-Za-z0-9._@-]{3,40}$/;
 app.get('/api/users', auth, adminOnly, ah(async (req, res) => {
   const { data, error } = await db.from('app_users').select('*').order('created_at', { ascending: true });
   if (error) throw error;
-  res.json(data.map(u => ({ id: u.id, username: u.username, createdAt: u.created_at })));
+  const dm = new Map((await allDepartments()).map(d => [d.id, d.name]));
+  res.json(data.map(u => ({ id: u.id, username: u.username, departmentId: u.department_id || '', department: dm.get(u.department_id) || '', createdAt: u.created_at })));
 }));
 app.post('/api/users', auth, adminOnly, ah(async (req, res) => {
   const username = String((req.body || {}).username || '').trim(), password = String((req.body || {}).password || '');
   if (!NAME_OK.test(username)) return res.status(400).json({ error: 'Username: 3-40 letters, numbers, . _ - or @ (no spaces).' });
   if (password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters.' });
   if (normName(username) === normName(ADMIN_USER)) return res.status(409).json({ error: 'That username is reserved.' });
-  const { data, error } = await db.from('app_users').insert({ username, username_lower: normName(username), pass_hash: hashPw(password) }).select().single();
+  const departmentId = (req.body || {}).departmentId;
+  if (!await deptOk(departmentId)) return res.status(400).json({ error: 'Choose a department for this user.' });
+  const { data, error } = await db.from('app_users').insert({ username, username_lower: normName(username), pass_hash: hashPw(password), department_id: departmentId }).select().single();
   if (error) {
     if (error.code === '23505') return res.status(409).json({ error: 'That username already exists.' });
     throw error;
@@ -445,6 +489,14 @@ app.post('/api/users/:id/password', auth, adminOnly, ah(async (req, res) => {
   const password = String((req.body || {}).password || '');
   if (password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters.' });
   const { error } = await db.from('app_users').update({ pass_hash: hashPw(password) }).eq('id', req.params.id);
+  if (error) throw error;
+  res.json({ ok: true });
+}));
+app.patch('/api/users/:id', auth, adminOnly, ah(async (req, res) => {
+  const departmentId = (req.body || {}).departmentId;
+  if (!UUID.test(req.params.id)) return res.status(400).json({ error: 'Bad id.' });
+  if (!await deptOk(departmentId)) return res.status(400).json({ error: 'Choose an active department.' });
+  const { error } = await db.from('app_users').update({ department_id: departmentId }).eq('id', req.params.id);
   if (error) throw error;
   res.json({ ok: true });
 }));

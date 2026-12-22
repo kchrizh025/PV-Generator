@@ -10,9 +10,9 @@
 </head>
 <body>
 <div class="wrap">
-<header><div class="ht"><h1>Payment Voucher Generator</h1><p>Requests to HO &middot; enter the details, the rest fills itself in</p></div><div class="hb"><button class="btn sm" id="open-log" type="button">Log <span id="log-n"></span></button><button class="btn sm" id="open-set" type="button">&#9881; Settings</button><button class="btn sm hidden" id="logout">Sign out</button></div></header>
+<header><div class="ht"><h1>Payment Voucher Generator</h1><p>Requests to HO &middot; enter the details, the rest fills itself in</p></div><div class="hb"><button class="btn sm admin-only hidden" id="vr-btn" type="button"></button><button class="btn sm" id="open-log" type="button">Log <span id="log-n"></span></button><button class="btn sm admin-only" id="open-set" type="button">&#9881; Settings</button><button class="btn sm hidden" id="logout">Sign out</button></div></header>
 
-<nav class="tabs" id="tabs"><button class="tab on" data-t="vouchers" type="button">Vouchers</button><button class="tab" data-t="reports" type="button">Reports</button></nav>
+<nav class="tabs admin-only" id="tabs"><button class="tab on" data-t="vouchers" type="button">Vouchers</button><button class="tab" data-t="reports" type="button">Reports</button></nav>
 
 <div class="grid vtab" id="grid">
  <div id="leftcol">
@@ -20,28 +20,35 @@
    <h2>New voucher <span class="draftchip hidden" id="draft-chip">Draft restored &middot; <a href="#" id="draft-x">discard</a></span></h2>
    <label>PV No.<input id="f-pv" autocomplete="off"></label>
    <div class="hint" id="pv-hint"></div>
-   <div class="row2">
-    <label>Amount (&#8369;)<input id="f-amt" inputmode="decimal" placeholder="0.00" autocomplete="off"></label>
-    <label>Date<input type="date" id="f-date"></label>
+   <label>Date<input type="date" id="f-date"></label>
+   <div class="lines">
+    <div class="lh"><span>Account / category</span><span>Amount (&#8369;)</span><span></span></div>
+    <div id="lines"></div>
+    <button class="btn sm" id="l-add" type="button">+ Add another account</button>
+    <div class="hint">Charging two accounts (e.g. Transportation and Marketing)? Add a line for each, so each account's real expense is tracked.</div>
    </div>
-   <div class="words"><span>Amount in words</span><strong id="f-words">&mdash;</strong></div>
+   <div class="words"><span>Total <b id="f-total"></b> &middot; Amount in words</span><strong id="f-words">&mdash;</strong></div>
    <label>Purpose<textarea id="f-purpose" rows="3" placeholder="What is the money for?"></textarea></label>
-   <label>Category<input id="f-cat" list="cats" placeholder="e.g. Supplies, Utilities, Salaries" autocomplete="off"></label>
    <datalist id="cats"></datalist>
-   <label>Requested by<input id="f-req" list="reqs" autocomplete="off"></label>
+   <label>Requested by<input id="f-req" list="reqs" autocomplete="off" placeholder="Choose from the list"></label>
    <datalist id="reqs"></datalist>
+   <div class="hint" id="req-hint"></div>
    <button class="btn primary" id="gen" disabled>Generate voucher</button>
    <div class="hint" id="gen-hint"></div>
   </section>
 
   <section class="card hidden" id="view">
-   <span class="badge">Saved to log</span>
+   <span class="badge" id="v-badge">Saved to log</span>
    <h2 id="v-title"></h2>
    <p class="kv" id="v-meta"></p>
+   <p class="kv voidnote hidden" id="v-voidnote"></p>
    <div class="stack">
     <button class="btn primary" id="v-print">Print</button>
     <button class="btn dl" id="v-pdf">Download PDF</button>
     <button class="btn" id="v-new">+ New voucher</button>
+    <button class="btn danger admin-only" id="v-void" type="button">Void voucher</button>
+    <button class="btn admin-only hidden" id="v-rej" type="button">Reject request</button>
+    <button class="btn danger user-only" id="v-req" type="button">Request void</button>
    </div>
   </section>
  </div>
@@ -68,9 +75,9 @@
   <h2 id="lg-title">Voucher log</h2>
   <button class="btn sm" id="dr-x" type="button">Close &#10005;</button>
   <input id="q" type="search" placeholder="Search log…" aria-label="Search log">
-  <button class="btn sm dl" id="x-csv" title="Exports the rows matching the current sort, requester and date filters">Export CSV</button>
-  <button class="btn sm dl" id="x-json">Backup</button>
-  <button class="btn sm" id="x-restore">Restore</button>
+  <button class="btn sm dl admin-only" id="x-csv" title="Exports the rows matching the current sort, requester and date filters">Export CSV</button>
+  <button class="btn sm dl admin-only" id="x-json">Backup</button>
+  <button class="btn sm admin-only" id="x-restore">Restore</button>
   <input type="file" id="x-file" accept=".json,application/json" class="hidden">
  </div>
  <div class="filters">
@@ -79,11 +86,13 @@
   <label>Requester<select id="o-req"><option value="">All requesters</option></select></label>
   <label>From<input type="date" id="o-from"></label>
   <label>To<input type="date" id="o-to"></label>
+  <label>Status<select id="o-status"><option value="">All</option><option value="active">Active</option><option value="void">Voided</option><option value="pending">Void requested</option></select></label>
+  <label class="admin-only">Department<select id="o-dept"><option value="">All departments</option></select></label>
   <button class="btn sm" id="o-clear" type="button">Clear filters</button>
  </div>
- <div class="bar bulk hidden" id="bulk"><b id="bulk-n"></b><input id="bulk-cat" list="cats" placeholder="Set category for selected…"><button class="btn sm" id="bulk-go" type="button">Apply</button><button class="btn sm" id="bulk-x" type="button">Clear</button></div>
- <div class="tw"><table class="lg"><thead><tr><th><input type="checkbox" id="sel-all" aria-label="Select all"></th><th class="sort" data-s="pv" data-l="PV No.">PV No.</th><th class="sort" data-s="date" data-l="Date">Date</th><th class="sort" data-s="requester" data-l="Requested by">Requested by</th><th>Category</th><th>Purpose</th><th class="num sort" data-s="amount" data-l="Amount">Amount</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
- <details><summary>Numbering settings</summary>
+ <div class="bar bulk hidden admin-only" id="bulk"><b id="bulk-n"></b><input id="bulk-cat" list="cats" placeholder="Set category for selected…"><button class="btn sm" id="bulk-go" type="button">Apply</button><button class="btn sm" id="bulk-x" type="button">Clear</button></div>
+ <div class="tw"><table class="lg"><thead><tr><th class="admin-only"><input type="checkbox" id="sel-all" aria-label="Select all"></th><th class="sort" data-s="pv" data-l="PV No.">PV No.</th><th class="sort" data-s="date" data-l="Date">Date</th><th class="sort" data-s="requester" data-l="Requested by">Requested by</th><th>Category</th><th>Purpose</th><th class="num sort" data-s="amount" data-l="Amount">Amount</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+ <details class="admin-only"><summary>Numbering settings</summary>
   <div class="set">
    <label>Last PV No. used<input type="text" id="s-seed" placeholder="e.g. 10-2026-020"></label>
    <label class="chk"><input type="checkbox" id="s-reset" checked> Restart count each month</label>
@@ -94,14 +103,17 @@
 </section>
 </aside>
 </div>
-<section class="wrap hidden" id="reports">
+<section class="wrap hidden admin-only" id="reports">
  <div class="card">
   <div class="bar"><h2 id="r-title">Reports</h2>
    <button class="btn sm dl" id="r-csv" type="button">Download CSV</button><button class="btn sm" id="r-print" type="button">Print</button></div>
   <div class="filters">
-   <label>Report<select id="r-type"><option value="monthly">Expenses &middot; Monthly</option><option value="category">Expenses &middot; Per category</option><option value="ranked">Highest expenses &middot; Ranked (monthly)</option></select></label>
+   <label>Report<select id="r-type"><option value="monthly">Expenses &middot; Monthly summary</option><option value="detail">Expenses &middot; Monthly detail</option><option value="category">Expenses &middot; Per category</option><option value="dept">Expenses &middot; Per department</option><option value="ranked">Highest expenses &middot; Ranked (monthly)</option><option value="void">Voided transactions</option></select></label>
    <label id="r-yl">Year<select id="r-year"></select></label>
    <label id="r-ml">Month<select id="r-month"></select></label>
+   <label id="r-dl">Department<select id="r-dept"></select></label>
+   <label id="r-cl">Category<select id="r-cat"></select></label>
+   <label id="r-ql">Requester<select id="r-req"></select></label>
   </div>
   <div id="r-sum" class="kv"></div>
   <div class="tw" id="r-out"></div>
@@ -110,7 +122,7 @@
 <aside id="setbtn" aria-label="Settings"><button id="set-tab" type="button" title="Settings">&#9881;</button></aside>
 <aside id="setpanel" class="hidden glass" role="dialog" aria-label="Settings">
  <div class="sp-h"><h2>Settings</h2><button class="btn sm" id="set-x" type="button">Close</button></div>
- <div class="ptabs" id="ptabs"><button class="on" data-p="theme" type="button">Theme</button><button data-p="text" type="button">Text</button><button data-p="layout" type="button">Layout</button><button data-p="bg" type="button">Background</button></div>
+ <div class="ptabs" id="ptabs"><button class="on" data-p="theme" type="button">Theme</button><button data-p="text" type="button">Text</button><button data-p="layout" type="button">Layout</button><button data-p="bg" type="button">Background</button><button class="admin-only" data-p="users" type="button">Users</button><button class="admin-only" data-p="org" type="button">Requesters</button></div>
  <div class="sp-b">
   <div class="pane" data-p="theme">
    <div class="sg"><h3>Appearance</h3><div class="seg" id="u-mode"><button data-v="light" type="button">Light</button><button data-v="dark" type="button">Dark</button><button data-v="system" type="button">System</button></div></div>
@@ -132,6 +144,27 @@
     <button class="btn sm" id="u-photo" type="button">Upload photo</button> <button class="btn sm danger" id="u-nophoto" type="button">Remove photo</button>
     <input type="file" id="u-file" accept="image/*" class="hidden"></div>
   </div>
+  <div class="pane hidden admin-only" data-p="org">
+   <div class="sg"><h3>Add requester</h3>
+    <label>Name<input id="rq-name" autocomplete="off" placeholder="Full name"></label>
+    <label>Department<select id="rq-dept"></select></label>
+    <button class="btn sm primary" id="rq-add" type="button">Add requester</button>
+    <label style="margin-top:10px">New department<input id="dp-name" autocomplete="off" placeholder="e.g. Operations"></label>
+    <button class="btn sm" id="dp-add" type="button">Add department</button>
+    <p class="hint" id="org-msg"></p></div>
+   <div class="sg"><h3>Requesters by department</h3><div id="rq-list"></div>
+    <p class="hint">Only requesters listed here can be picked on a voucher. Moving someone to another department does not change their past vouchers.</p></div>
+  </div>
+  <div class="pane hidden admin-only" data-p="users">
+   <div class="sg"><h3>Add user</h3>
+    <label>Username<input id="nu-name" autocomplete="off" placeholder="e.g. maria"></label>
+    <label>Password<input type="text" id="nu-pass" autocomplete="off" placeholder="At least 8 characters"></label>
+    <label>Department<select id="nu-dept"></select></label>
+    <button class="btn sm primary" id="nu-add" type="button">Add user</button>
+    <p class="hint" id="nu-msg"></p></div>
+   <div class="sg"><h3>Users</h3><div id="nu-list"></div>
+    <p class="hint">Users see and create vouchers for their own department only, and can ask you to void one. Add departments under Requesters.</p></div>
+  </div>
   <button class="btn sm" id="u-reset" type="button">Reset to defaults</button>
  </div>
 </aside>
@@ -139,10 +172,19 @@
  <label>Username<input id="l-user" autocomplete="username" required></label>
  <label>Password<input type="password" id="l-pass" autocomplete="current-password" required></label>
  <button class="btn primary" id="l-btn">Sign in</button><div id="login-err"></div></form></div>
+<div id="voidbox" class="hidden" role="dialog" aria-label="Void voucher"><div class="card">
+ <h2 id="void-t">Void voucher</h2><p class="kv" id="void-m"></p>
+ <p class="hint" id="void-help" style="margin:0 0 8px">A voided voucher stays in the records and keeps its PV number, but is left out of all totals. This cannot be undone.</p>
+ <label>Reason for voiding (required)<textarea id="void-reason" rows="3" maxlength="500" placeholder="e.g. Duplicate request / wrong amount / cancelled by requester"></textarea></label>
+ <div id="void-err" class="hint" style="color:var(--danger);min-height:18px"></div>
+ <div class="stack"><button class="btn danger" id="void-ok" type="button" disabled>Void voucher</button><button class="btn" id="void-x" type="button">Cancel</button></div>
+</div></div>
 <div id="msg" class="hidden" role="status" aria-live="polite"></div>
 
 <script src="app.js"></script>
 <script src="reports.js"></script>
 <script src="settings.js"></script>
+<script src="users.js"></script>
+<script src="org.js"></script>
 </body>
 </html>

@@ -10,7 +10,7 @@
 </head>
 <body>
 <div class="wrap">
-<header><div class="ht"><h1>Payment Voucher Generator</h1><p>Requests to HO &middot; enter the details, the rest fills itself in</p></div><div class="hb"><button class="btn sm" id="open-log" type="button">Log <span id="log-n"></span></button><button class="btn sm admin-only" id="open-set" type="button">&#9881; Settings</button><button class="btn sm hidden" id="logout">Sign out</button></div></header>
+<header><div class="ht"><h1>Payment Voucher Generator</h1><p>Requests to HO &middot; enter the details, the rest fills itself in</p></div><div class="hb"><button class="btn sm admin-only hidden" id="vr-btn" type="button"></button><button class="btn sm" id="open-log" type="button">Log <span id="log-n"></span></button><button class="btn sm admin-only" id="open-set" type="button">&#9881; Settings</button><button class="btn sm hidden" id="logout">Sign out</button></div></header>
 
 <nav class="tabs admin-only" id="tabs"><button class="tab on" data-t="vouchers" type="button">Vouchers</button><button class="tab" data-t="reports" type="button">Reports</button></nav>
 
@@ -47,6 +47,8 @@
     <button class="btn dl" id="v-pdf">Download PDF</button>
     <button class="btn" id="v-new">+ New voucher</button>
     <button class="btn danger admin-only" id="v-void" type="button">Void voucher</button>
+    <button class="btn admin-only hidden" id="v-rej" type="button">Reject request</button>
+    <button class="btn danger user-only" id="v-req" type="button">Request void</button>
    </div>
   </section>
  </div>
@@ -84,8 +86,8 @@
   <label>Requester<select id="o-req"><option value="">All requesters</option></select></label>
   <label>From<input type="date" id="o-from"></label>
   <label>To<input type="date" id="o-to"></label>
-  <label>Status<select id="o-status"><option value="">All</option><option value="active">Active</option><option value="void">Voided</option></select></label>
-  <label>Department<select id="o-dept"><option value="">All departments</option></select></label>
+  <label>Status<select id="o-status"><option value="">All</option><option value="active">Active</option><option value="void">Voided</option><option value="pending">Void requested</option></select></label>
+  <label class="admin-only">Department<select id="o-dept"><option value="">All departments</option></select></label>
   <button class="btn sm" id="o-clear" type="button">Clear filters</button>
  </div>
  <div class="bar bulk hidden admin-only" id="bulk"><b id="bulk-n"></b><input id="bulk-cat" list="cats" placeholder="Set category for selected…"><button class="btn sm" id="bulk-go" type="button">Apply</button><button class="btn sm" id="bulk-x" type="button">Clear</button></div>
@@ -117,10 +119,10 @@
   <div class="tw" id="r-out"></div>
  </div>
 </section>
-<aside id="setbtn" class="admin-only" aria-label="Settings"><button id="set-tab" type="button" title="Settings">&#9881;</button></aside>
-<aside id="setpanel" class="hidden glass admin-only" role="dialog" aria-label="Settings">
+<aside id="setbtn" aria-label="Settings"><button id="set-tab" type="button" title="Settings">&#9881;</button></aside>
+<aside id="setpanel" class="hidden glass" role="dialog" aria-label="Settings">
  <div class="sp-h"><h2>Settings</h2><button class="btn sm" id="set-x" type="button">Close</button></div>
- <div class="ptabs" id="ptabs"><button class="on" data-p="theme" type="button">Theme</button><button data-p="text" type="button">Text</button><button data-p="layout" type="button">Layout</button><button data-p="bg" type="button">Background</button><button data-p="users" type="button">Users</button><button data-p="org" type="button">Requesters</button></div>
+ <div class="ptabs" id="ptabs"><button class="on" data-p="theme" type="button">Theme</button><button data-p="text" type="button">Text</button><button data-p="layout" type="button">Layout</button><button data-p="bg" type="button">Background</button><button class="admin-only" data-p="users" type="button">Users</button><button class="admin-only" data-p="org" type="button">Requesters</button></div>
  <div class="sp-b">
   <div class="pane" data-p="theme">
    <div class="sg"><h3>Appearance</h3><div class="seg" id="u-mode"><button data-v="light" type="button">Light</button><button data-v="dark" type="button">Dark</button><button data-v="system" type="button">System</button></div></div>
@@ -142,7 +144,7 @@
     <button class="btn sm" id="u-photo" type="button">Upload photo</button> <button class="btn sm danger" id="u-nophoto" type="button">Remove photo</button>
     <input type="file" id="u-file" accept="image/*" class="hidden"></div>
   </div>
-  <div class="pane hidden" data-p="org">
+  <div class="pane hidden admin-only" data-p="org">
    <div class="sg"><h3>Add requester</h3>
     <label>Name<input id="rq-name" autocomplete="off" placeholder="Full name"></label>
     <label>Department<select id="rq-dept"></select></label>
@@ -153,14 +155,15 @@
    <div class="sg"><h3>Requesters by department</h3><div id="rq-list"></div>
     <p class="hint">Only requesters listed here can be picked on a voucher. Moving someone to another department does not change their past vouchers.</p></div>
   </div>
-  <div class="pane hidden" data-p="users">
+  <div class="pane hidden admin-only" data-p="users">
    <div class="sg"><h3>Add user</h3>
     <label>Username<input id="nu-name" autocomplete="off" placeholder="e.g. maria"></label>
     <label>Password<input type="text" id="nu-pass" autocomplete="off" placeholder="At least 8 characters"></label>
+    <label>Department<select id="nu-dept"></select></label>
     <button class="btn sm primary" id="nu-add" type="button">Add user</button>
     <p class="hint" id="nu-msg"></p></div>
    <div class="sg"><h3>Users</h3><div id="nu-list"></div>
-    <p class="hint">Users can create, view and print vouchers only. You (admin) keep Reports, Settings, delete, backup and user management.</p></div>
+    <p class="hint">Users see and create vouchers for their own department only, and can ask you to void one. Add departments under Requesters.</p></div>
   </div>
   <button class="btn sm" id="u-reset" type="button">Reset to defaults</button>
  </div>
@@ -171,7 +174,7 @@
  <button class="btn primary" id="l-btn">Sign in</button><div id="login-err"></div></form></div>
 <div id="voidbox" class="hidden" role="dialog" aria-label="Void voucher"><div class="card">
  <h2 id="void-t">Void voucher</h2><p class="kv" id="void-m"></p>
- <p class="hint" style="margin:0 0 8px">A voided voucher stays in the records and keeps its PV number, but is left out of all totals. This cannot be undone.</p>
+ <p class="hint" id="void-help" style="margin:0 0 8px">A voided voucher stays in the records and keeps its PV number, but is left out of all totals. This cannot be undone.</p>
  <label>Reason for voiding (required)<textarea id="void-reason" rows="3" maxlength="500" placeholder="e.g. Duplicate request / wrong amount / cancelled by requester"></textarea></label>
  <div id="void-err" class="hint" style="color:var(--danger);min-height:18px"></div>
  <div class="stack"><button class="btn danger" id="void-ok" type="button" disabled>Void voucher</button><button class="btn" id="void-x" type="button">Cancel</button></div>

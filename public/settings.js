@@ -1,11 +1,13 @@
 (function(){
 const $=s=>document.querySelector(s),R=document.documentElement,B=document.body;
-const KEY='pv_ui',COLORS={indigo:'#4f46e5',teal:'#0f766e',pink:'#db2777',amber:'#b45309',slate:'#475569'};
+let KEY='pv_ui';const COLORS={indigo:'#4f46e5',teal:'#0f766e',pink:'#db2777',amber:'#b45309',slate:'#475569'};
 const sysDark=()=>window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches;
 const DEF=()=>({mode:sysDark()?'dark':'light',color:'teal',font:'system',size:'1',side:'right',pat:'none',dens:'comfy',paper:'letter'});
 let u=DEF(),photo='';
-try{const j=JSON.parse(localStorage.getItem(KEY)||'null');if(j)u=Object.assign(DEF(),j)}catch(e){}
-try{photo=localStorage.getItem(KEY+'_photo')||''}catch(e){}
+function load(){u=DEF();photo='';
+ try{const j=JSON.parse(localStorage.getItem(KEY)||'null');if(j)u=Object.assign(DEF(),j)}catch(e){}
+ try{photo=localStorage.getItem(KEY+'_photo')||''}catch(e){}}
+load();
 function save(){try{localStorage.setItem(KEY,JSON.stringify(u))}catch(e){}}
 function apply(){
  const eff=u.mode==='system'?(sysDark()?'dark':'light'):u.mode;
@@ -55,4 +57,6 @@ $('#u-file').addEventListener('change',e=>{
 $('#u-nophoto').onclick=()=>{photo='';try{localStorage.removeItem(KEY+'_photo')}catch(e){}apply()};
 $('#u-reset').onclick=()=>{u=DEF();photo='';try{localStorage.removeItem(KEY);localStorage.removeItem(KEY+'_photo')}catch(e){}apply()};
 apply();
+// Each user keeps their own look, even on a shared computer.
+window.addEventListener('pv:role',()=>{KEY=B.dataset.role==='admin'?'pv_ui':'pv_ui:'+String(B.dataset.user||'').toLowerCase();load();apply()});
 })();

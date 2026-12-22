@@ -40,3 +40,21 @@ alter table public.vouchers
 create unique index if not exists vouchers_pv_numeric_uniq on public.vouchers (pv_year, pv_month, pv_seq) where pv_year is not null;
 create index if not exists vouchers_voucher_date_idx on public.vouchers (voucher_date);
 create index if not exists vouchers_requester_norm_idx on public.vouchers (requester_norm);
+
+-- ---- Migration 003 (expense category for Reports) ----
+alter table public.vouchers add column if not exists category text not null default 'Uncategorized';
+create index if not exists vouchers_category_idx on public.vouchers (category);
+
+-- ---- Migration 004 (admin / user logins) ----
+create table if not exists public.app_users (
+  id             uuid primary key default gen_random_uuid(),
+  username       text not null,
+  username_lower text not null unique,
+  pass_hash      text not null,
+  created_at     timestamptz not null default now()
+);
+-- Only the backend (service-role key) may touch this table.
+alter table public.app_users enable row level security;
+
+-- ---- Migration 005 (void, departments, requesters, split lines) ----
+-- Run migrations/005_void_departments_lines.sql separately in the Supabase SQL Editor.

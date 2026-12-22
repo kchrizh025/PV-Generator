@@ -79,6 +79,9 @@ function paint(v){$('#paper').innerHTML=sheet(v);fit()}
 function fit(){const w=PVUI.paper==='a4'?794:816,z=PVUI.zoom;$('#paper').style.zoom=z||Math.min(1,($('#stage').clientWidth-24)/w);const pc=$('#z-pct');if(pc)pc.textContent=Math.round(parseFloat($('#paper').style.zoom)*100)+'%'}
 PVUI.refit=fit;
 
+const isAdmin=()=>document.body.dataset.role==='admin';
+const pending=l=>l.status!=='void'&&!!l.voidRequest&&l.voidRequest.status==='pending';
+
 /* ---------- API (talks to the Node backend) ---------- */
 async function api(path,opt){
  opt=opt||{};
@@ -119,7 +122,7 @@ function refresh(){
  const v=draftVal(),P=parsedLines(),rq=findReq(v.requester);v.department=rq?rq.department:'';
  $('#f-words').textContent=Number.isFinite(v.cents)?amtWords(v.cents):'\u2014';
  $('#f-total').textContent=Number.isFinite(v.cents)?'\u20b1'+fmtFull(v.cents):'';
- $('#req-hint').textContent=!v.requester?'':!rq?'Not in the requester list. Pick a name from the list (the admin adds new requesters in Settings).':rq.active?'Department: '+rq.department:rq.name+' is no longer an active requester.';
+ $('#req-hint').textContent=!v.requester?'':!rq?isAdmin()?'Not in the requester list. Add new requesters in Settings.':reqs.length?'Not in your department\u2019s requester list. Ask the admin to add them.':'Your account has no department or requesters yet. Ask the admin.':rq.active?'Department: '+rq.department:rq.name+' is no longer an active requester.';
  const dup=v.pv&&logs.some(l=>pvKey(l.pv)===pvKey(v.pv));
  $('#gen').disabled=!(ready&&v.pv&&v.date&&Number.isFinite(v.cents)&&v.purpose&&v.requester&&rq&&rq.active&&!dup);
  $('#gen-hint').textContent=!ready?'Loading your log\u2026':dup?'PV No. '+v.pv+' is already in the log.':(P.raw.length&&!P.ok?(P.raw.length>1?'Each account needs a category and an amount above zero.':'Enter an amount greater than zero.'):'');
@@ -129,17 +132,20 @@ function reqList(){
  $('#reqs').innerHTML=reqs.filter(r=>r.active).map(r=>'<option value="'+esc(r.name)+'" label="'+esc(r.department)+'">').join('')}
 function renderLogs(){
  const live=l=>l.status!=='void';
+ const vrn=logs.filter(pending).length;$('#vr-btn').textContent='Void requests ('+vrn+')';$('#vr-btn').classList.toggle('hidden',!vrn);
  $('#log-n').textContent='('+logs.filter(live).length+')';
  const q=$('#q').value.trim().toLowerCase();
  const list=view.filter(l=>!q||[l.pv,l.requester,l.department,l.category,l.lines.map(x=>x.category).join(' '),l.purpose,l.voidReason,l.date,fmtDate(l.date),fmtAmt(l.cents)].join(' ').toLowerCase().includes(q));
  const total=list.filter(live).reduce((a,l)=>a+l.cents,0),filt=q||ord.req||ord.from||ord.to||ord.status||ord.dept;
  $('#lg-title').textContent='Voucher log ('+(filt?list.length+' of '+logs.length:logs.length)+(list.length?' \u00b7 \u20b1'+fmtFull(total)+' excl. voided':'')+')';
  const row=l=>{
-  const vd=!live(l),multi=l.lines.length>1;
+  const vd=!live(l),multi=l.lines.length>1,pn=pending(l),rj=!vd&&l.voidRequest&&l.voidRequest.status==='rejected';
   const cat=multi?'<span class="split" title="'+esc(l.lines.map(x=>x.category+' '+fmtFull(x.cents)).join('  |  '))+'">Split: '+esc(l.lines.map(x=>x.category).join(', '))+'</span>':(vd?'<span>'+esc(l.category||'Uncategorized')+'</span>':'<button class="chip" data-a="cat" data-id="'+l.id+'" title="Click to change category">'+esc(l.category||'Uncategorized')+'</button>');
   const split=multi?'<small class="vr">'+l.lines.map(x=>esc(x.category)+' \u20b1'+fmtFull(x.cents)).join(' &middot; ')+'</small>':'';
   const why=vd?'<small class="vr">Void reason: '+esc(l.voidReason)+(l.voidedBy?' ('+esc(l.voidedBy)+(l.voidedAt?', '+esc(String(l.voidedAt).slice(0,10)):'')+')':'')+'</small>':'';
-  return `<tr class="${current&&current.id===l.id?'cur':''}${vd?' void':''}"><td class="admin-only"><input type="checkbox" class="rsel" value="${l.id}" aria-label="Select ${esc(l.pv)}"></td><td><b>${esc(l.pv)}</b>${vd?' <span class="vtag">VOID</span>':''}</td><td>${fmtDate(l.date)}</td><td>${esc(l.requester)}${l.department?'<small class="dpt">'+esc(l.department)+'</small>':''}</td><td>${cat}</td><td class="pur">${esc(l.purpose)}${split}${why}</td><td class="num">${fmtFull(l.cents)}</td><td class="act"><button class="btn sm" data-a="view" data-id="${l.id}">Open</button> <button class="btn sm" data-a="print" data-id="${l.id}">Print</button> <button class="btn sm dl ${dlCap?'':'hidden'}" data-a="pdf" data-id="${l.id}">PDF</button>${vd?'':' <button class="btn sm danger admin-only" data-a="void" data-id="'+l.id+'">Void</button>'}</td></tr>`};
+  const ask=pn?'<small class="vr">Void requested by '+esc(l.voidRequest.by)+': '+esc(l.voidRequest.reason)+'</small>':rj?'<small class="vr">Void request rejected'+(l.voidRequest.note?': '+esc(l.voidRequest.note):'')+'</small>':'';
+  const acts=vd?'':pn?' <button class="btn sm danger admin-only" data-a="approve" data-id="'+l.id+'">Approve</button> <button class="btn sm admin-only" data-a="reject" data-id="'+l.id+'">Reject</button>':' <button class="btn sm danger admin-only" data-a="void" data-id="'+l.id+'">Void</button> <button class="btn sm danger user-only" data-a="void" data-id="'+l.id+'">Request void</button>';
+  return `<tr class="${current&&current.id===l.id?'cur':''}${vd?' void':''}"><td class="admin-only"><input type="checkbox" class="rsel" value="${l.id}" aria-label="Select ${esc(l.pv)}"></td><td><b>${esc(l.pv)}</b>${vd?' <span class="vtag">VOID</span>':pn?' <span class="vtag">VOID REQUESTED</span>':''}</td><td>${fmtDate(l.date)}</td><td>${esc(l.requester)}${l.department?'<small class="dpt">'+esc(l.department)+'</small>':''}</td><td>${cat}</td><td class="pur">${esc(l.purpose)}${split}${why}${ask}</td><td class="num">${fmtFull(l.cents)}</td><td class="act"><button class="btn sm" data-a="view" data-id="${l.id}">Open</button> <button class="btn sm" data-a="print" data-id="${l.id}">Print</button> <button class="btn sm dl ${dlCap?'':'hidden'}" data-a="pdf" data-id="${l.id}">PDF</button>${acts}</td></tr>`};
  $('#rows').innerHTML=list.length?list.map(row).join(''):'<tr><td colspan="8" class="empty">'+(logs.length?'No vouchers match these filters.':'No vouchers yet. Generated forms will be listed here.')+'</td></tr>';
  reqList()}
 function openRec(id){
@@ -148,7 +154,10 @@ function openRec(id){
  $('#v-title').textContent='PV No. '+r.pv;
  $('#v-meta').innerHTML='<b>'+esc(r.requester)+'</b>'+(r.department?' ('+esc(r.department)+')':'')+' &middot; &#8369;'+fmtFull(r.cents)+' &middot; '+fmtDate(r.date)+(r.lines.length>1?'<br>'+r.lines.map(x=>esc(x.category)+' &#8369;'+fmtFull(x.cents)).join(' &middot; '):'');
  const vd=r.status==='void';$('#v-badge').textContent=vd?'VOIDED':'Saved to log';$('#v-badge').classList.toggle('bad',vd);
- $('#v-voidnote').classList.toggle('hidden',!vd);$('#v-voidnote').textContent=vd?'Reason: '+r.voidReason+(r.voidedBy?' \u2014 '+r.voidedBy:''):'';$('#v-void').classList.toggle('hidden',vd);
+ $('#v-voidnote').classList.toggle('hidden',!vd);$('#v-voidnote').textContent=vd?'Reason: '+r.voidReason+(r.voidedBy?' \u2014 '+r.voidedBy:''):'';const pn=pending(r),q=r.voidRequest;
+ if(pn){$('#v-badge').textContent='Void requested';$('#v-badge').classList.add('bad')}
+ if(!vd&&q&&q.status!=='approved'){$('#v-voidnote').classList.remove('hidden');$('#v-voidnote').textContent=pn?'Requested by '+q.by+': '+q.reason:'Void request rejected'+(q.note?': '+q.note:'')}
+ $('#v-void').classList.toggle('hidden',vd);$('#v-void').textContent=pn?'Approve void request':'Void voucher';$('#v-rej').classList.toggle('hidden',!pn);$('#v-req').classList.toggle('hidden',vd||pn);
  paint(r);renderLogs();window.scrollTo({top:0,behavior:'smooth'})}
 function newVoucher(){
  current=null;pvDirty=false;ls('pv_draft',null);$('#draft-chip').classList.add('hidden');
@@ -216,7 +225,8 @@ $('#rows').addEventListener('click',async e=>{
  if(b.dataset.a==='view'){openRec(id);closeDrawer()}
  else if(b.dataset.a==='print'){openRec(id);closeDrawer();setTimeout(doPrint,300)}
  else if(b.dataset.a==='pdf')pdf(r);
- else if(b.dataset.a==='void')openVoid(r)});
+ else if(b.dataset.a==='void')openVoid(r);
+ else if(b.dataset.a==='approve'||b.dataset.a==='reject')decide(r,b.dataset.a)});
 $('#x-csv').addEventListener('click',()=>{if(!view.length)return flash('Nothing to export for this view.');location.href='/api/export.csv?'+ordQS()});
 $('#x-json').addEventListener('click',()=>{location.href='/api/backup.json'});
 $('#x-restore').addEventListener('click',()=>$('#x-file').click());
@@ -244,20 +254,34 @@ $('#draft-x').addEventListener('click',e=>{e.preventDefault();['#f-purpose','#f-
 
 /* ---------- voiding (vouchers are never deleted) ---------- */
 let voidTarget=null;
-function openVoid(r){voidTarget=r;$('#void-t').textContent='Void PV No. '+r.pv;$('#void-m').textContent=r.requester+' \u00b7 \u20b1'+fmtFull(r.cents)+' \u00b7 '+fmtDate(r.date);$('#void-reason').value='';$('#void-err').textContent='';$('#void-ok').disabled=true;$('#voidbox').classList.remove('hidden');setTimeout(()=>$('#void-reason').focus(),50)}
+function openVoid(r){voidTarget=r;const ad=isAdmin();$('#void-t').textContent=(ad?'Void PV No. ':'Request to void PV No. ')+r.pv;$('#void-ok').textContent=ad?'Void voucher':'Send to admin';
+ $('#void-help').textContent=ad?'A voided voucher stays in the records and keeps its PV number, but is left out of all totals. This cannot be undone.':'The admin will review your request. The voucher stays active until it is approved.';$('#void-m').textContent=r.requester+' \u00b7 \u20b1'+fmtFull(r.cents)+' \u00b7 '+fmtDate(r.date);$('#void-reason').value='';$('#void-err').textContent='';$('#void-ok').disabled=true;$('#voidbox').classList.remove('hidden');setTimeout(()=>$('#void-reason').focus(),50)}
 function closeVoid(){$('#voidbox').classList.add('hidden');voidTarget=null}
 $('#void-reason').addEventListener('input',()=>{$('#void-ok').disabled=$('#void-reason').value.trim().length<5});
 $('#void-x').addEventListener('click',closeVoid);
-$('#v-void').addEventListener('click',()=>current&&openVoid(current));
+$('#v-void').addEventListener('click',()=>current&&(pending(current)?decide(current,'approve'):openVoid(current)));
+$('#v-req').addEventListener('click',()=>current&&openVoid(current));
+$('#v-rej').addEventListener('click',()=>current&&decide(current,'reject'));
+async function decide(r,action){
+ let note='';
+ if(action==='approve'){if(!confirm('Void PV No. '+r.pv+'? This cannot be undone.\n\nReason: '+r.voidRequest.reason))return}
+ else{note=prompt('Reject the void request for PV No. '+r.pv+'. Note to the user (optional):','');if(note===null)return}
+ try{await api('/vouchers/'+r.id+'/void-request/'+action,{method:'POST',body:{note}});await reload();if(current&&current.id===r.id)openRec(r.id);flash(action==='approve'?'Voided '+r.pv:'Request rejected.')}
+ catch(x){flash(x.message)}}
+$('#vr-btn').addEventListener('click',()=>{ord.req='';ord.from='';ord.to='';ord.dept='';ord.status='pending';$('#q').value='';applyOrd();openDrawer()});
+// Pick up new requests and decisions without a manual refresh.
+setInterval(async()=>{
+ if(!ready||document.hidden||!$('#voidbox').classList.contains('hidden')||document.querySelector('.ci,.rsel:checked'))return;
+ try{await reload();if(current){const r=logs.find(l=>l.id===current.id);if(r&&JSON.stringify(r)!==JSON.stringify(current))openRec(r.id)}}catch(e){}},60000);
 $('#void-ok').addEventListener('click',async()=>{if(!voidTarget)return;const r=voidTarget;$('#void-ok').disabled=true;
- try{await api('/vouchers/'+r.id+'/void',{method:'POST',body:{reason:$('#void-reason').value.trim()}});closeVoid();await reload();
-  if(current&&current.id===r.id)openRec(r.id);else{defaults();refresh()}flash('Voided '+r.pv)}
+ try{await api('/vouchers/'+r.id+(isAdmin()?'/void':'/void-request'),{method:'POST',body:{reason:$('#void-reason').value.trim()}});closeVoid();await reload();
+  if(current&&current.id===r.id)openRec(r.id);else{defaults();refresh()}flash(isAdmin()?'Voided '+r.pv:'Request sent to the admin.')}
  catch(x){$('#void-err').textContent=x.message;$('#void-ok').disabled=r.status==='void'}});
 $('#t-print').addEventListener('click',doPrint);
 $('#t-pdf').addEventListener('click',()=>current?pdf(current):flash('Generate the voucher first, then download.'));
 async function boot(){
  if(booting)return;booting=true;$('#login').classList.add('hidden');$('#logout').classList.remove('hidden');
- try{const me=await api('/me');document.body.dataset.role=me.role;await reload()}catch(e){booting=false;if(e.status!==401)flash('Could not load the log: '+e.message);return}
+ try{const me=await api('/me');document.body.dataset.role=me.role;document.body.dataset.user=me.name;await reload()}catch(e){booting=false;if(e.status!==401)flash('Could not load the log: '+e.message);return}
  window.dispatchEvent(new Event('pv:role'));
  $('#s-seed').value=st.seed||'';$('#s-reset').checked=st.reset!==false;
  if(!current){defaults();restoreDraft();refresh()}renderLogs()}
