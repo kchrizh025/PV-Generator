@@ -326,6 +326,16 @@ app.put('/api/settings', auth, adminOnly, ah(async (req, res) => {
   res.json({ seed, reset });
 }));
 
+// Admin tags vouchers with the department they belong to (also decides which users can see them).
+app.post('/api/vouchers-department', auth, adminOnly, ah(async (req, res) => {
+  const b = req.body || {};
+  const ids = Array.isArray(b.ids) ? b.ids.filter(i => UUID.test(i)).slice(0, 500) : [];
+  if (!ids.length || !await deptOk(b.departmentId)) return res.status(400).json({ error: 'Select vouchers and an active department.' });
+  const { error } = await db.from('vouchers').update({ department_id: b.departmentId }).in('id', ids);
+  if (error) throw error;
+  res.json({ ok: true, updated: ids.length });
+}));
+
 /* ---------- departments and requesters ---------- */
 const deptApi = d => ({ id: d.id, name: d.name, active: d.active !== false });
 app.get('/api/departments', auth, ah(async (req, res) => res.json((await allDepartments()).filter(d => mine(req, d.id)).map(deptApi))));

@@ -232,3 +232,13 @@ test('users see only their department and request voids for the admin to decide'
   const done = (await call('GET', '/api/vouchers')).b.find(v => v.id === own.id);
   assert.equal(done.status, 'void'); assert.equal(done.voidReason, 'duplicate request');
 });
+
+test('admin tags vouchers with a department; users cannot', async () => {
+  cookie = ''; await call('POST', '/api/login', { username: 'admin', password: 'pw123' });
+  const dep = (await call('POST', '/api/departments', { name: 'Marketing' })).b;
+  const v = (await call('GET', '/api/vouchers')).b[0];
+  assert.equal((await call('POST', '/api/vouchers-department', { ids: [v.id], departmentId: dep.id })).s, 200);
+  assert.equal((await call('GET', '/api/vouchers')).b.find(x => x.id === v.id).department, 'Marketing');
+  cookie = ''; await call('POST', '/api/login', { username: 'sam', password: 'longenough1' });
+  assert.equal((await call('POST', '/api/vouchers-department', { ids: [v.id], departmentId: dep.id })).s, 403);
+});

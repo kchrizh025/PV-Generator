@@ -90,7 +90,7 @@
   <label class="admin-only">Department<select id="o-dept"><option value="">All departments</option></select></label>
   <button class="btn sm" id="o-clear" type="button">Clear filters</button>
  </div>
- <div class="bar bulk hidden admin-only" id="bulk"><b id="bulk-n"></b><input id="bulk-cat" list="cats" placeholder="Set category for selected…"><button class="btn sm" id="bulk-go" type="button">Apply</button><button class="btn sm" id="bulk-x" type="button">Clear</button></div>
+ <div class="bar bulk hidden admin-only" id="bulk"><b id="bulk-n"></b><input id="bulk-cat" list="cats" placeholder="Set category for selected…"><button class="btn sm" id="bulk-go" type="button">Apply</button><select id="bulk-dept" aria-label="Department for selected"></select><button class="btn sm" id="bulk-dgo" type="button">Set department</button><button class="btn sm" id="bulk-x" type="button">Clear</button></div>
  <div class="tw"><table class="lg"><thead><tr><th class="admin-only"><input type="checkbox" id="sel-all" aria-label="Select all"></th><th class="sort" data-s="pv" data-l="PV No.">PV No.</th><th class="sort" data-s="date" data-l="Date">Date</th><th class="sort" data-s="requester" data-l="Requested by">Requested by</th><th>Category</th><th>Purpose</th><th class="num sort" data-s="amount" data-l="Amount">Amount</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
  <details class="admin-only"><summary>Numbering settings</summary>
   <div class="set">

@@ -54,7 +54,8 @@ function reqOpts(){
  sel.innerHTML='<option value="">All requesters</option>'+[...seen].sort((a,b)=>a[1].localeCompare(b[1])).map(([k,n])=>'<option value="'+esc(k)+'">'+esc(n)+'</option>').join('');
  if(!seen.has(ord.req))ord.req='';sel.value=ord.req;
  const dsel=$('#o-dept');dsel.innerHTML='<option value="">All departments</option>'+depts.map(d=>'<option value="'+esc(d.id)+'">'+esc(d.name)+'</option>').join('');
- if(!depts.some(d=>d.id===ord.dept))ord.dept='';dsel.value=ord.dept}
+ if(!depts.some(d=>d.id===ord.dept))ord.dept='';dsel.value=ord.dept;
+ const b=$('#bulk-dept'),keep=b.value;b.innerHTML='<option value="">Department for selected\u2026</option>'+depts.filter(d=>d.active).map(d=>'<option value="'+esc(d.id)+'">'+esc(d.name)+'</option>').join('');b.value=keep}
 
 /* ---------- voucher markup ---------- */
 function sheet(v){
@@ -216,6 +217,8 @@ $('#sel-all').addEventListener('change',e=>{document.querySelectorAll('.rsel').f
 $('#bulk-x').addEventListener('click',()=>{$('#sel-all').checked=false;document.querySelectorAll('.rsel').forEach(c=>c.checked=false);bulkUi()});
 $('#bulk-go').addEventListener('click',async()=>{const ids=[...document.querySelectorAll('.rsel:checked')].map(c=>c.value),category=$('#bulk-cat').value.trim();if(!ids.length||!category)return flash('Select vouchers and type a category.');
  try{const r=await api('/vouchers-category',{method:'POST',body:{ids,category}});$('#bulk-cat').value='';$('#sel-all').checked=false;await reload();bulkUi();flash(r.updated+' updated to '+r.category)}catch(x){flash(x.message)}});
+$('#bulk-dgo').addEventListener('click',async()=>{const ids=[...document.querySelectorAll('.rsel:checked')].map(c=>c.value),departmentId=$('#bulk-dept').value;if(!ids.length||!departmentId)return flash('Tick vouchers and choose a department.');
+ try{const r=await api('/vouchers-department',{method:'POST',body:{ids,departmentId}});$('#bulk-dept').value='';$('#sel-all').checked=false;await reload();bulkUi();flash(r.updated+' voucher'+(r.updated===1?'':'s')+' tagged.')}catch(x){flash(x.message)}});
 $('#rows').addEventListener('click',e=>{const b=e.target.closest('[data-a="cat"]');if(!b)return;const td=b.parentNode,id=b.dataset.id,old=b.textContent;
  td.innerHTML='<input class="ci" list="cats" value="'+esc(old)+'">';const i=td.firstChild;i.focus();i.select();let done=false;
  const commit=async ok=>{if(done)return;done=true;const v=i.value.trim();if(ok&&v&&v!==old){try{await api('/vouchers/'+id,{method:'PATCH',body:{category:v}});await reload()}catch(x){flash(x.message);renderLogs()}}else renderLogs()};
